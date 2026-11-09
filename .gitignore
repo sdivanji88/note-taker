@@ -233,3 +233,11 @@ __marimo__/
 # Test photos: originals carry GPS; only the stripped sample and README are tracked
 backend/tests/fixtures/*
 !backend/tests/fixtures/README.md
+
+# Frontend (Node)
+frontend/node_modules/
+frontend/out/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+*.tsbuildinfo
