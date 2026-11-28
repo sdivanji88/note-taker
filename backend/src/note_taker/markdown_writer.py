@@ -4,12 +4,15 @@ from pathlib import Path
 
 import yaml
 
-from note_taker.models import Book, Capture, Highlight, Source
+from note_taker.models import Book, Capture, Highlight, NoteSource, SelectableNote, Source
 
 # Anchored to a whole line: highlight text is always "> "-prefixed, so quoted text can
-# never forge a marker and cause a real highlight to be skipped. Shared with summary_notes
-# so repo parsing and append idempotency agree on what counts as a real marker.
+# never forge a marker and cause a real highlight to be skipped. Shared so repo parsing
+# and append idempotency agree on what counts as a real marker.
 HIGHLIGHT_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
+_PAGE_RE = re.compile(r"^##\s+p\.(\d+)\b", re.MULTILINE)
+_NOTE_RE = re.compile(r"^\*\*Note:\*\*\s*(.*)$")
+_TITLE_MAX = 80
 
 SUMMARY_MARKER = "<!-- nt:summary -->"
 SUMMARY_HEADING = "## Summary"
@@ -107,6 +110,65 @@ def read_frontmatter(text: str) -> dict | None:
 
 def existing_marker_ids(text: str) -> set[str]:
     return set(HIGHLIGHT_MARKER_RE.findall(text))
+
+
+def parse_repo_notes(text: str, book_slug: str) -> list[SelectableNote]:
+    """Inverse of render_section: split a book file into SelectableNotes at highlight markers.
+
+    Markers indented or inside blockquotes are ignored — same forge rule as append_highlights.
+    Lives beside render_section so heading / blockquote / **Note:** grammar has one owner.
+    """
+    normalized = normalize_newlines(text)
+    notes: list[SelectableNote] = []
+    prev_end = 0
+    for match in HIGHLIGHT_MARKER_RE.finditer(normalized):
+        section = normalized[prev_end : match.start()]
+        highlight_id = match.group(1)
+        body_text, title = _section_text_and_title(section)
+        page_match = _PAGE_RE.search(section)
+        notes.append(
+            SelectableNote(
+                id=highlight_id,
+                book_slug=book_slug,
+                title=title,
+                text=body_text,
+                page=int(page_match.group(1)) if page_match else None,
+                source=NoteSource.repo,
+            )
+        )
+        prev_end = match.end()
+    return notes
+
+
+def _section_text_and_title(section: str) -> tuple[str, str]:
+    quote_lines: list[str] = []
+    note_lines: list[str] = []
+    in_note = False
+    for line in section.splitlines():
+        if line.startswith(">"):
+            in_note = False
+            rest = line[1:]
+            if rest.startswith(" "):
+                rest = rest[1:]
+            quote_lines.append(rest)
+            continue
+        note_match = _NOTE_RE.match(line)
+        if note_match:
+            in_note = True
+            note_lines.append(note_match.group(1))
+            continue
+        if in_note:
+            note_lines.append(line[2:] if line.startswith("  ") else line)
+    highlight = "\n".join(quote_lines).strip()
+    note = "\n".join(note_lines).strip()
+    if note:
+        text = f"{highlight}\n\n{note}" if highlight else note
+    else:
+        text = highlight
+    title = next((ln.strip() for ln in highlight.splitlines() if ln.strip()), "(empty)")
+    if len(title) > _TITLE_MAX:
+        title = title[: _TITLE_MAX - 1] + "…"
+    return text, title
 
 
 def append_highlights(
