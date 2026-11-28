@@ -210,6 +210,29 @@ class SummaryDraft(BaseModel):
     updated_at: datetime
 
 
+class NoteSource(StrEnum):
+    repo = "repo"
+    batch = "batch"
+
+
+class SelectableNote(BaseModel):
+    id: str
+    book_slug: str
+    title: str
+    text: str
+    page: int | None = None
+    source: NoteSource
+    batch_id: str | None = None
+    capture_id: str | None = None
+
+
+class SummarizableBook(BaseModel):
+    slug: str
+    title: str
+    note_count: int
+    batch_note_count: int
+
+
 class Settings(BaseModel):
     notes_repo: NotesRepoSettings = Field(default_factory=NotesRepoSettings)
     extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
