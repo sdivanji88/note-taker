@@ -15,11 +15,27 @@ SUMMARY_MARKER = "<!-- nt:summary -->"
 SUMMARY_HEADING = "## Summary"
 # Whole-line only — same forge rule as highlight markers (blockquote / indent ignored).
 _SUMMARY_MARKER_RE = re.compile(rf"^{re.escape(SUMMARY_MARKER)}$", re.MULTILINE)
-# From the Summary heading through its terminator marker (non-greedy so trailing content stays).
-_SUMMARY_SECTION_RE = re.compile(
-    rf"^{re.escape(SUMMARY_HEADING)}\n(?:.*\n)*?^{re.escape(SUMMARY_MARKER)}\n?",
-    re.MULTILINE,
-)
+_SUMMARY_HEADING_RE = re.compile(rf"^{re.escape(SUMMARY_HEADING)}$", re.MULTILINE)
+
+
+def _find_summary_section_span(text: str) -> tuple[int, int] | None:
+    """Span of the managed ## Summary … marker block, or None if not well-formed.
+
+    Resolve by marker first, then the nearest preceding column-0 ## Summary. A hand-added
+    ## Summary earlier in the file (no marker) must not become the start of the replace span.
+    """
+    marker = _SUMMARY_MARKER_RE.search(text)
+    if marker is None:
+        return None
+    headings = list(_SUMMARY_HEADING_RE.finditer(text, 0, marker.start()))
+    if not headings:
+        return None
+    start = headings[-1].start()
+    end = marker.end()
+    if end < len(text) and text[end] == "\n":
+        end += 1
+    return start, end
+
 
 
 class SummaryExistsError(Exception):
@@ -157,8 +173,8 @@ def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
     if has_summary(text):
         if not replace:
             raise SummaryExistsError("summary already exists; pass replace=True to overwrite")
-        match = _SUMMARY_SECTION_RE.search(text)
-        if match is None:
+        span = _find_summary_section_span(text)
+        if span is None:
             # Marker present but not a well-formed ## Summary … marker block: treat as
             # "exists" for the refuse path above; for replace, append would duplicate the
             # marker, so rewrite by appending a clean section after stripping orphan markers.
@@ -167,9 +183,10 @@ def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
                 text += "\n"
             path.write_bytes((text + "\n" + section).encode("utf-8"))
             return "replaced"
-        if match.group(0) == section:
+        start, end = span
+        if text[start:end] == section:
             return "unchanged"
-        rewritten = text[: match.start()] + section + text[match.end() :]
+        rewritten = text[:start] + section + text[end:]
         # Exception to append-only: replace must rewrite the whole file as UTF-8 LF.
         path.write_bytes(rewritten.encode("utf-8"))
         return "replaced"
