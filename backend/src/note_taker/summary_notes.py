@@ -7,7 +7,11 @@ from pathlib import Path
 
 from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog
-from note_taker.markdown_writer import parse_repo_notes
+from note_taker.markdown_writer import (
+    combine_highlight_and_note,
+    parse_repo_notes,
+    title_from_text,
+)
 from note_taker.models import (
     BatchStatus,
     Capture,
@@ -19,8 +23,6 @@ from note_taker.models import (
 )
 
 log = logging.getLogger(__name__)
-
-_TITLE_MAX = 80
 
 # Re-export so existing tests / callers can import parse from this module.
 __all__ = ["parse_repo_notes", "collect_notes", "list_summarizable_books"]
@@ -96,29 +98,14 @@ def _approved_batch_notes(
 def _note_from_highlight(
     highlight: Highlight, book_slug: str, batch_id: str, capture: Capture
 ) -> SelectableNote:
-    text = _combine_highlight_and_note(highlight.text, highlight.note)
+    text = combine_highlight_and_note(highlight.text, highlight.note)
     return SelectableNote(
         id=highlight.id,
         book_slug=book_slug,
-        title=_title_from_text(highlight.text),
+        title=title_from_text(highlight.text),
         text=text,
         page=capture.page,
         source=NoteSource.batch,
         batch_id=batch_id,
         capture_id=capture.id,
     )
-
-
-def _combine_highlight_and_note(highlight: str, note: str | None) -> str:
-    highlight = highlight.strip()
-    if note and note.strip():
-        return f"{highlight}\n\n{note.strip()}" if highlight else note.strip()
-    return highlight
-
-
-def _title_from_text(text: str) -> str:
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped:
-            return stripped if len(stripped) <= _TITLE_MAX else stripped[: _TITLE_MAX - 1] + "…"
-    return "(empty)"
