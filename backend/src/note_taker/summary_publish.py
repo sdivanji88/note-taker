@@ -40,9 +40,9 @@ __all__ = ["SummaryDisabled", "SummaryNeeds", "SummaryPushResult", "publish_summ
 
 
 class SummaryNeeds(Exception):
-    """User confirmation needed, or a push precondition failed.
+    """User confirmation needed before push.
 
-    code: needs_replace | needs_source_push | plus PushError codes when wrapped.
+    code: needs_replace | needs_source_push. Repo refusals raise PushError separately.
     """
 
     def __init__(self, code: str, message: str, *, batch_note_count: int = 0):

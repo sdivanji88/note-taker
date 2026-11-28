@@ -161,14 +161,25 @@ def _section_text_and_title(section: str) -> tuple[str, str]:
             note_lines.append(line[2:] if line.startswith("  ") else line)
     highlight = "\n".join(quote_lines).strip()
     note = "\n".join(note_lines).strip()
-    if note:
-        text = f"{highlight}\n\n{note}" if highlight else note
-    else:
-        text = highlight
-    title = next((ln.strip() for ln in highlight.splitlines() if ln.strip()), "(empty)")
-    if len(title) > _TITLE_MAX:
-        title = title[: _TITLE_MAX - 1] + "…"
-    return text, title
+    text = combine_highlight_and_note(highlight, note or None)
+    return text, title_from_text(highlight)
+
+
+def combine_highlight_and_note(highlight: str, note: str | None) -> str:
+    """Prompt/checklist text: highlight body plus optional margin note."""
+    highlight = highlight.strip()
+    if note and note.strip():
+        return f"{highlight}\n\n{note.strip()}" if highlight else note.strip()
+    return highlight
+
+
+def title_from_text(text: str) -> str:
+    """First non-empty line, truncated for checklist labels."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped if len(stripped) <= _TITLE_MAX else stripped[: _TITLE_MAX - 1] + "…"
+    return "(empty)"
 
 
 def append_highlights(
