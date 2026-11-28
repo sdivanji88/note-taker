@@ -14,6 +14,7 @@ from note_taker.api import (
     routes_books,
     routes_captures,
     routes_settings,
+    routes_summaries,
     routes_system,
 )
 from note_taker.api.auth import SessionTokenMiddleware
@@ -31,6 +32,9 @@ from note_taker.models import ExtractorKind
 from note_taker.paths import DataPaths, repo_dir
 from note_taker.push_service import PushService
 from note_taker.settings_store import SettingsStore
+from note_taker.summary_draft_store import SummaryDraftStore
+from note_taker.summary_ollama import OllamaTextClient
+from note_taker.summary_service import SummaryService
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +64,7 @@ def _build_services(
     config: AppConfig,
     extractor_provider: Callable[[ExtractorKind | None], Extractor] | None,
     git_factory: Callable[[], GitPublisher] | None,
+    text_client_factory: Callable[[], OllamaTextClient] | None,
 ) -> Services:
     paths = DataPaths(config.data_dir)
     settings_store = SettingsStore(paths)
@@ -81,8 +86,18 @@ def _build_services(
         # extractor in Settings applies to the next capture without a restart.
         return build_extractor(settings().extractor, kind)
 
+    def default_text_client() -> OllamaTextClient:
+        # Same live-settings pattern as extractors: model/URL changes apply next call.
+        s = settings()
+        return OllamaTextClient(
+            s.extractor.ollama.base_url,
+            s.summaries.model,
+            timeout_s=float(s.extractor.timeout_s),
+        )
+
     git = git_factory or default_git
     provider = extractor_provider or default_provider
+    text_client = text_client_factory or default_text_client
     initial = settings()
     return Services(
         paths=paths,
@@ -93,6 +108,17 @@ def _build_services(
         git_factory=git,
         extractor_provider=provider,
         push=PushService(store, books, git, settings, events, config.tz),
+        summaries=SummaryService(
+            paths,
+            settings_store,
+            store,
+            books,
+            git,
+            SummaryDraftStore(paths),
+            text_client,
+            utcnow,
+            config.tz,
+        ),
         # Concurrency and timeout are fixed for the queue's lifetime (restart to change).
         queue=ExtractionQueue(
             store,
@@ -130,8 +156,9 @@ def create_app(
     config: AppConfig,
     extractor_provider: Callable[[ExtractorKind | None], Extractor] | None = None,
     git_factory: Callable[[], GitPublisher] | None = None,
+    text_client_factory: Callable[[], OllamaTextClient] | None = None,
 ) -> FastAPI:
-    services = _build_services(config, extractor_provider, git_factory)
+    services = _build_services(config, extractor_provider, git_factory, text_client_factory)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -153,7 +180,14 @@ def create_app(
     app.state.services = services
     app.state.config = config
     install_error_handlers(app)
-    for module in (routes_settings, routes_system, routes_books, routes_batches, routes_captures):
+    for module in (
+        routes_settings,
+        routes_system,
+        routes_books,
+        routes_batches,
+        routes_captures,
+        routes_summaries,
+    ):
         app.include_router(module.router)
 
     # The last middleware added is the outermost, so CORS wraps the token check:
