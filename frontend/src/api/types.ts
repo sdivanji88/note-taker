@@ -91,9 +91,58 @@ export interface Settings {
     timeout_s: number
   }
   batches: { expiry_days: number; warn_days_before: number }
+  // Off by default; text model is separate from the vision extractor model.
+  summaries: { enabled: boolean; model: string }
   // Response-only: the backend masks credentials in remote_url and reports here
   // whether the stored URL has any. Ignored by the backend when sent back.
   remote_url_has_credentials?: boolean
+}
+
+export interface SummaryStatus {
+  enabled: boolean
+  model: string
+  disabled_reason: string | null
+}
+
+export type NoteSource = 'repo' | 'batch'
+
+export interface SelectableNote {
+  id: string
+  book_slug: string
+  title: string
+  text: string
+  page: number | null
+  source: NoteSource
+  batch_id: string | null
+  capture_id: string | null
+}
+
+export interface SummarizableBook {
+  slug: string
+  title: string
+  note_count: number
+  batch_note_count: number
+}
+
+export interface SummaryDraft {
+  book_slug: string
+  selected_note_ids: string[]
+  body: string
+  model: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SummaryPushResult {
+  commit_sha: string
+  files_changed: string[]
+  highlights_written: number
+  summary: 'created' | 'replaced' | 'unchanged'
+}
+
+export interface SummaryPushOptions {
+  replace?: boolean
+  push_sources?: boolean
 }
 
 // Why a clone that exists still can't be pushed to; the message is already masked by the

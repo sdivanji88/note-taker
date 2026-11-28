@@ -137,8 +137,57 @@ describe('createClient', () => {
     expect(url).toBe('http://127.0.0.1:9999/captures/c1/retry')
     expect(JSON.parse(init.body)).toEqual({ extractor: 'tesseract' })
   })
-})
 
+  it('hits the summaries status / books / notes / draft routes', async () => {
+    const c = createClient(cfg)
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { enabled: false, model: '', disabled_reason: 'off' }))
+      .mockResolvedValueOnce(reply(200, []))
+      .mockResolvedValueOnce(reply(200, []))
+      .mockResolvedValueOnce(reply(200, { book_slug: 'perm-city', body: '' }))
+    await c.getSummaryStatus()
+    await c.listSummarizableBooks()
+    await c.listSummaryNotes('perm-city')
+    await c.getSummaryDraft('perm-city')
+    expect(fetchMock.mock.calls.map((x) => [x[1].method, x[0]])).toEqual([
+      ['GET', 'http://127.0.0.1:9999/summaries/status'],
+      ['GET', 'http://127.0.0.1:9999/summaries/books'],
+      ['GET', 'http://127.0.0.1:9999/summaries/books/perm-city/notes'],
+      ['GET', 'http://127.0.0.1:9999/summaries/books/perm-city/draft']
+    ])
+  })
+
+  it('posts generate / regenerate / push and puts draft body', async () => {
+    const c = createClient(cfg)
+    const draft = { book_slug: 'x', body: 'hi' }
+    fetchMock
+      .mockResolvedValueOnce(reply(200, draft))
+      .mockResolvedValueOnce(reply(200, draft))
+      .mockResolvedValueOnce(reply(200, draft))
+      .mockResolvedValueOnce(
+        reply(200, { commit_sha: 'abc', files_changed: [], highlights_written: 0, summary: 'created' })
+      )
+    await c.generateSummary('x', ['n1', 'n2'])
+    await c.updateSummaryDraft('x', 'edited')
+    await c.regenerateSummary('x')
+    await c.pushSummary('x', { replace: true, push_sources: true })
+    const calls = fetchMock.mock.calls.map((x) => ({
+      method: x[1].method as string,
+      url: x[0] as string,
+      body: x[1].body ? JSON.parse(x[1].body as string) : undefined
+    }))
+    expect(calls).toEqual([
+      { method: 'POST', url: 'http://127.0.0.1:9999/summaries/books/x/generate', body: { note_ids: ['n1', 'n2'] } },
+      { method: 'PUT', url: 'http://127.0.0.1:9999/summaries/books/x/draft', body: { body: 'edited' } },
+      { method: 'POST', url: 'http://127.0.0.1:9999/summaries/books/x/regenerate', body: undefined },
+      {
+        method: 'POST',
+        url: 'http://127.0.0.1:9999/summaries/books/x/push',
+        body: { replace: true, push_sources: true }
+      }
+    ])
+  })
+})
 describe('subscribe', () => {
   class FakeEventSource {
     static last: FakeEventSource
