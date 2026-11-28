@@ -9,7 +9,7 @@ from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog
 from note_taker.markdown_writer import (
     combine_highlight_and_note,
-    parse_repo_notes,
+    parse_highlight_sections,
     title_from_text,
 )
 from note_taker.models import (
@@ -24,8 +24,22 @@ from note_taker.models import (
 
 log = logging.getLogger(__name__)
 
-# Re-export so existing tests / callers can import parse from this module.
 __all__ = ["parse_repo_notes", "collect_notes", "list_summarizable_books"]
+
+
+def parse_repo_notes(text: str, book_slug: str) -> list[SelectableNote]:
+    """Build SelectableNotes for a book file (pool DTO layer over markdown_writer parse)."""
+    return [
+        SelectableNote(
+            id=sec.id,
+            book_slug=book_slug,
+            title=title_from_text(sec.highlight),
+            text=combine_highlight_and_note(sec.highlight, sec.note),
+            page=sec.page,
+            source=NoteSource.repo,
+        )
+        for sec in parse_highlight_sections(text)
+    ]
 
 
 def collect_notes(

@@ -18,6 +18,14 @@ class SummaryDisabled(Exception):
         self.reason = reason
 
 
+class SummaryDraftNotFound(Exception):
+    """No local draft for the requested book slug."""
+
+
+class SummaryInvalidRequest(Exception):
+    """Caller sent an empty selection, unknown note ids, or similar."""
+
+
 def disabled_reason(settings: Settings) -> str | None:
     if not settings.summaries.enabled:
         return _OFF
@@ -43,7 +51,7 @@ def resolve_selected_notes(
     books: BookCatalog, store: BatchStore, slug: str, note_ids: list[str]
 ) -> list[SelectableNote]:
     if not note_ids:
-        raise ValueError("no notes selected")
+        raise SummaryInvalidRequest("no notes selected")
     path = books.book_path(slug)
     pool = collect_notes(
         book_slug=slug,
@@ -53,6 +61,6 @@ def resolve_selected_notes(
     by_id = {n.id: n for n in pool}
     missing = [nid for nid in note_ids if nid not in by_id]
     if missing:
-        raise ValueError(f"unknown note ids: {', '.join(missing)}")
+        raise SummaryInvalidRequest(f"unknown note ids: {', '.join(missing)}")
     # Preserve the caller's selection order for the prompt / push.
     return [by_id[nid] for nid in note_ids]

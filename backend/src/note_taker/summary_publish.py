@@ -27,6 +27,8 @@ from note_taker.push_service import (
 from note_taker.settings_store import SettingsStore
 from note_taker.summary_common import (
     SummaryDisabled,
+    SummaryDraftNotFound,
+    SummaryInvalidRequest,
     book_title,
     require_summaries_enabled,
     resolve_selected_notes,
@@ -77,7 +79,7 @@ def publish_summary(
         require_summaries_enabled(settings_store)
         draft = drafts.get(slug)
         if draft is None:
-            raise LookupError(f"no summary draft for {slug}")
+            raise SummaryDraftNotFound(f"no summary draft for {slug}")
         notes = resolve_selected_notes(books, store, slug, draft.selected_note_ids)
         batch_notes = [n for n in notes if n.source == NoteSource.batch]
         _confirm_push_ready(slug, books, batch_notes, replace=replace, push_sources=push_sources)
@@ -222,14 +224,18 @@ def _batch_items(
     items: list[tuple[Capture, Highlight]] = []
     for note in notes:
         if not note.batch_id or not note.capture_id:
-            raise ValueError(f"batch note {note.id} missing batch/capture id")
+            raise SummaryInvalidRequest(f"batch note {note.id} missing batch/capture id")
         batch = store.get(note.batch_id)
         capture = next((c for c in batch.captures if c.id == note.capture_id), None)
         if capture is None:
-            raise ValueError(f"capture {note.capture_id} not found in batch {note.batch_id}")
+            raise SummaryInvalidRequest(
+                f"capture {note.capture_id} not found in batch {note.batch_id}"
+            )
         highlight = next((h for h in capture.highlights if h.id == note.id), None)
         if highlight is None:
-            raise ValueError(f"highlight {note.id} not found on capture {note.capture_id}")
+            raise SummaryInvalidRequest(
+                f"highlight {note.id} not found on capture {note.capture_id}"
+            )
         items.append((capture, highlight))
     return items
 
