@@ -7,20 +7,22 @@ from collections.abc import Callable
 from datetime import datetime, tzinfo
 
 from note_taker.batch_store import BatchStore
-from note_taker.books import BookCatalog, BookNotFound
+from note_taker.books import BookCatalog
 from note_taker.git_publisher import GitPublisher
-from note_taker.models import SelectableNote, SummarizableBook, SummaryDraft
+from note_taker.models import SummarizableBook, SummaryDraft
 from note_taker.settings_store import SettingsStore
+from note_taker.summary_common import (
+    SummaryDisabled,
+    book_title,
+    disabled_reason,
+    require_summaries_enabled,
+    resolve_selected_notes,
+)
 from note_taker.summary_draft_store import SummaryDraftStore
 from note_taker.summary_notes import collect_notes, list_summarizable_books
 from note_taker.summary_ollama import OllamaTextClient, SummaryModelError
 from note_taker.summary_prompt import build_prompt
-from note_taker.summary_publish import (
-    SummaryDisabled,
-    SummaryNeeds,
-    SummaryPushResult,
-    publish_summary,
-)
+from note_taker.summary_publish import SummaryNeeds, SummaryPushResult, publish_summary
 
 # Re-export for API handlers and tests that import from this module.
 __all__ = [
@@ -55,29 +57,21 @@ class SummaryService:
         self._tz = tz
 
     def require_enabled(self) -> None:
-        s = self._settings_store.load()
-        if not s.summaries.enabled:
-            raise SummaryDisabled("Summaries are off. Enable them in Settings.")
-        if not s.summaries.model.strip():
-            raise SummaryDisabled("Set an Ollama text model in Settings.")
+        require_summaries_enabled(self._settings_store)
 
     def status(self) -> dict:
         s = self._settings_store.load()
-        enabled = s.summaries.enabled
-        model = s.summaries.model
-        if not enabled:
-            reason: str | None = "Summaries are off. Enable them in Settings."
-        elif not model.strip():
-            reason = "Set an Ollama text model in Settings."
-        else:
-            reason = None
-        return {"enabled": enabled, "model": model, "disabled_reason": reason}
+        return {
+            "enabled": s.summaries.enabled,
+            "model": s.summaries.model,
+            "disabled_reason": disabled_reason(s),
+        }
 
     def list_books(self) -> list[SummarizableBook]:
         self.require_enabled()
         return list_summarizable_books(books=self._books, store=self._store)
 
-    def list_notes(self, slug: str) -> list[SelectableNote]:
+    def list_notes(self, slug: str):
         self.require_enabled()
         path = self._books.book_path(slug)
         return collect_notes(
@@ -92,8 +86,8 @@ class SummaryService:
 
     def generate(self, slug: str, note_ids: list[str]) -> SummaryDraft:
         self.require_enabled()
-        notes = self._resolve_notes(slug, note_ids)
-        title = self._book_title(slug)
+        notes = resolve_selected_notes(self._books, self._store, slug, note_ids)
+        title = book_title(self._books, slug)
         prompt = build_prompt(book_title=title, notes=notes)
         model = self._settings_store.load().summaries.model
         try:
@@ -143,19 +137,3 @@ class SummaryService:
             drafts=self._drafts,
             tz=self._tz,
         )
-
-    def _book_title(self, slug: str) -> str:
-        try:
-            return self._books.get(slug).title
-        except BookNotFound:
-            return slug
-
-    def _resolve_notes(self, slug: str, note_ids: list[str]) -> list[SelectableNote]:
-        if not note_ids:
-            raise ValueError("no notes selected")
-        by_id = {n.id: n for n in self.list_notes(slug)}
-        missing = [nid for nid in note_ids if nid not in by_id]
-        if missing:
-            raise ValueError(f"unknown note ids: {', '.join(missing)}")
-        # Preserve the caller's selection order for the prompt.
-        return [by_id[nid] for nid in note_ids]

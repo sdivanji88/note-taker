@@ -8,7 +8,7 @@ from pathlib import Path
 
 from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog
-from note_taker.markdown_writer import HIGHLIGHT_MARKER_RE
+from note_taker.markdown_writer import HIGHLIGHT_MARKER_RE, normalize_newlines
 from note_taker.models import (
     BatchStatus,
     Capture,
@@ -32,7 +32,7 @@ def parse_repo_notes(text: str, book_slug: str) -> list[SelectableNote]:
     Markers indented or inside blockquotes (e.g. `> <!-- nt:highlight=… -->`) are ignored —
     same rule as markdown_writer.append_highlights idempotency.
     """
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = normalize_newlines(text)
     notes: list[SelectableNote] = []
     prev_end = 0
     for match in HIGHLIGHT_MARKER_RE.finditer(normalized):

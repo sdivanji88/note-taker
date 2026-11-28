@@ -120,7 +120,7 @@ def append_highlights(
         raw = None
     # Normalised copy for marker detection only; never written back.
     seen = (
-        existing_marker_ids(raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
+        existing_marker_ids(normalize_newlines(raw.decode("utf-8")))
         if raw is not None
         else set()
     )
@@ -140,8 +140,13 @@ def append_highlights(
     return [h.id for _, h in fresh]
 
 
+def normalize_newlines(text: str) -> str:
+    """CRLF/CR → LF for marker scans. One owner of book-file newline policy."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def has_summary(text: str) -> bool:
-    return bool(_SUMMARY_MARKER_RE.search(_normalize_newlines(text)))
+    return bool(_SUMMARY_MARKER_RE.search(normalize_newlines(text)))
 
 
 def render_summary_section(body: str) -> str:
@@ -169,7 +174,7 @@ def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
         path.write_bytes((render_new_file(book) + "\n" + section).encode("utf-8"))
         return "created"
 
-    text = _normalize_newlines(raw.decode("utf-8"))
+    text = normalize_newlines(raw.decode("utf-8"))
     if has_summary(text):
         if not replace:
             raise SummaryExistsError("summary already exists; pass replace=True to overwrite")
@@ -197,6 +202,3 @@ def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
         f.write((lead + section).encode("utf-8"))
     return "created"
 
-
-def _normalize_newlines(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
