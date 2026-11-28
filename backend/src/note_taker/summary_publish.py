@@ -9,12 +9,13 @@ from datetime import tzinfo
 from pathlib import Path
 
 from note_taker.batch_store import BatchStore
-from note_taker.books import BookCatalog, BookNotFound
+from note_taker.books import BookCatalog
 from note_taker.git_publisher import GitPublisher
 from note_taker.markdown_writer import (
     append_highlights,
     existing_marker_ids,
     has_summary,
+    normalize_newlines,
     upsert_summary,
 )
 from note_taker.models import Capture, CaptureStatus, Highlight, NoteSource, SelectableNote
@@ -24,16 +25,18 @@ from note_taker.push_service import (
     rollback_failed_push,
 )
 from note_taker.settings_store import SettingsStore
+from note_taker.summary_common import (
+    SummaryDisabled,
+    book_title,
+    require_summaries_enabled,
+    resolve_selected_notes,
+)
 from note_taker.summary_draft_store import SummaryDraftStore
-from note_taker.summary_notes import collect_notes
 
 log = logging.getLogger(__name__)
 
-
-class SummaryDisabled(Exception):
-    def __init__(self, reason: str):
-        super().__init__(reason)
-        self.reason = reason
+# Re-export for callers that historically imported from this module.
+__all__ = ["SummaryDisabled", "SummaryNeeds", "SummaryPushResult", "publish_summary"]
 
 
 class SummaryNeeds(Exception):
@@ -71,11 +74,11 @@ def publish_summary(
 ) -> SummaryPushResult:
     """Push the draft for `slug` under the shared push lock (parity with batch push)."""
     with push_lock:
-        _require_enabled(settings_store)
+        require_summaries_enabled(settings_store)
         draft = drafts.get(slug)
         if draft is None:
             raise LookupError(f"no summary draft for {slug}")
-        notes = _resolve_notes(books, store, slug, draft.selected_note_ids)
+        notes = resolve_selected_notes(books, store, slug, draft.selected_note_ids)
         batch_notes = [n for n in notes if n.source == NoteSource.batch]
         _confirm_push_ready(slug, books, batch_notes, replace=replace, push_sources=push_sources)
 
@@ -84,7 +87,7 @@ def publish_summary(
         git = git_factory()
         check_repo(git, books_dir, settings.notes_repo)
 
-        title = _book_title(books, slug)
+        title = book_title(books, slug)
         path = books.book_path(slug)
         log.info(
             "summary push started slug=%s batch_notes=%d replace=%s",
@@ -106,32 +109,6 @@ def publish_summary(
             slug, result.commit_sha, result.highlights_written, result.summary,
         )
         return result
-
-
-def _require_enabled(settings_store: SettingsStore) -> None:
-    s = settings_store.load()
-    if not s.summaries.enabled:
-        raise SummaryDisabled("Summaries are off. Enable them in Settings.")
-    if not s.summaries.model.strip():
-        raise SummaryDisabled("Set an Ollama text model in Settings.")
-
-
-def _resolve_notes(
-    books: BookCatalog, store: BatchStore, slug: str, note_ids: list[str]
-) -> list[SelectableNote]:
-    if not note_ids:
-        raise ValueError("no notes selected")
-    path = books.book_path(slug)
-    pool = collect_notes(
-        book_slug=slug,
-        book_path=path if path.is_file() else None,
-        store=store,
-    )
-    by_id = {n.id: n for n in pool}
-    missing = [nid for nid in note_ids if nid not in by_id]
-    if missing:
-        raise ValueError(f"unknown note ids: {', '.join(missing)}")
-    return [by_id[nid] for nid in note_ids]
 
 
 def _confirm_push_ready(
@@ -262,9 +239,7 @@ def _mark_captures_pushed(
 ) -> None:
     """Mark a capture pushed only when every highlight id is now in the book file markers."""
     try:
-        markers = existing_marker_ids(
-            book_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        )
+        markers = existing_marker_ids(normalize_newlines(book_path.read_text(encoding="utf-8")))
     except OSError:
         log.warning("could not read markers for bookkeeping at %s", book_path, exc_info=True)
         return
@@ -296,9 +271,3 @@ def _mark_captures_pushed(
                 exc_info=True,
             )
 
-
-def _book_title(books: BookCatalog, slug: str) -> str:
-    try:
-        return books.get(slug).title
-    except BookNotFound:
-        return slug
