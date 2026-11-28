@@ -15,6 +15,7 @@ const base: SettingsT = {
     timeout_s: 180
   },
   batches: { expiry_days: 30, warn_days_before: 7 },
+  summaries: { enabled: false, model: '' },
   remote_url_has_credentials: false
 }
 const withUrl = (url: string, creds: boolean): SettingsT => ({
@@ -49,7 +50,7 @@ describe('Settings', () => {
   it('loads and saves settings', async () => {
     const client = setup()
     expect(await field(/^branch$/i)).toHaveValue('main')
-    expect(screen.getByLabelText(/model/i)).toHaveValue('llava')
+    expect(screen.getByLabelText(/^ollama model$/i)).toHaveValue('llava')
     expect(saveBtn()).toBeDisabled()
     type(screen.getByLabelText(/expiry days/i), '14')
     expect(saveBtn()).toBeEnabled()
@@ -61,6 +62,23 @@ describe('Settings', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument()
     expect(saveBtn()).toBeDisabled()
     expect(client.getHealth).toHaveBeenCalledTimes(2)
+  })
+
+  it('renders Book summaries checkbox and Summary model input', async () => {
+    setup()
+    const toggle = await screen.findByLabelText(/^book summaries$/i)
+    expect(toggle).toHaveAttribute('type', 'checkbox')
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByLabelText(/^summary model$/i)).toHaveValue('')
+  })
+
+  it('saves summaries toggle and model through putSettings', async () => {
+    const client = setup()
+    fireEvent.click(await screen.findByLabelText(/^book summaries$/i))
+    type(screen.getByLabelText(/^summary model$/i), 'llama3.2')
+    fireEvent.click(saveBtn())
+    await waitFor(() => expect(client.putSettings).toHaveBeenCalledTimes(1))
+    expect(sent(client).summaries).toEqual({ enabled: true, model: 'llama3.2' })
   })
 
   it('rejects expiry days below 1 without sending anything', async () => {
