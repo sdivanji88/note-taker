@@ -125,4 +125,59 @@ describe('Summarize', () => {
       expect(pushSummary).toHaveBeenLastCalledWith('dune', expect.objectContaining({ push_sources: true }))
     )
   })
+
+  it('offers replace confirm on 409 needs_replace then retries with replace: true', async () => {
+    const pushSummary = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(409, 'needs_replace', 'This book already has a summary')
+      )
+      .mockResolvedValueOnce({
+        commit_sha: 'def5678',
+        files_changed: ['books/dune.md'],
+        highlights_written: 0,
+        summary: 'replaced'
+      })
+    const { client } = fakeClient({
+      getSummaryStatus: vi.fn().mockResolvedValue({
+        enabled: true,
+        model: 'llama3.2',
+        disabled_reason: null
+      }),
+      listSummarizableBooks: vi.fn().mockResolvedValue(books),
+      listSummaryNotes: vi.fn().mockResolvedValue(notes),
+      generateSummary: vi.fn().mockResolvedValue(draft),
+      getSummaryDraft: vi.fn().mockResolvedValue(draft),
+      pushSummary
+    })
+    const onBack = vi.fn()
+    renderWith(client, <Summarize onBack={onBack} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /dune/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /select all/i }))
+    fireEvent.click(screen.getByRole('button', { name: /generate/i }))
+    await screen.findByDisplayValue(/## Themes/)
+
+    fireEvent.click(screen.getByRole('button', { name: /^push$/i }))
+    await waitFor(() => expect(pushSummary).toHaveBeenCalledWith('dune', expect.anything()))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent(/already has a summary|overwrite|replace/i)
+    fireEvent.click(within(dialog).getByRole('button', { name: /replace/i }))
+
+    await waitFor(() =>
+      expect(pushSummary).toHaveBeenLastCalledWith('dune', expect.objectContaining({ replace: true }))
+    )
+    await waitFor(() => expect(onBack).toHaveBeenCalled())
+  })
+
+  it('disables Summarize entry when getSummaryStatus fails', async () => {
+    const { client } = fakeClient({
+      getSummaryStatus: vi.fn().mockRejectedValue(new Error('network'))
+    })
+    renderWith(client, <App />)
+    const btn = await screen.findByRole('button', { name: /^summarize$/i })
+    expect(btn).toBeDisabled()
+    expect(btn).toHaveAttribute('title', expect.stringMatching(/could not check/i))
+  })
 })

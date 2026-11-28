@@ -96,8 +96,12 @@ export default function BatchList({ onOpenBatch, onSettings, onSummarize }: Prop
           <button onClick={() => void newBatch()}>New batch</button>
           <button
             onClick={onSummarize}
-            disabled={!!summaryStatus?.disabled_reason}
-            title={summaryStatus?.disabled_reason ?? undefined}
+            disabled={summaryStatus == null || !!summaryStatus.disabled_reason}
+            title={
+              summaryStatus == null
+                ? 'Could not check Summaries status'
+                : (summaryStatus.disabled_reason ?? undefined)
+            }
           >
             Summarize
           </button>
