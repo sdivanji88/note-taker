@@ -13,6 +13,7 @@ from note_taker.git_publisher import GitError
 from note_taker.push_service import PushError
 from note_taker.redact import mask_credentials
 from note_taker.summary_ollama import SummaryModelError
+from note_taker.summary_common import SummaryDraftNotFound, SummaryInvalidRequest
 from note_taker.summary_service import SummaryDisabled, SummaryNeeds
 
 # Every failure leaves the API as {"error": {"code", "message"[, "fields"]}}: the renderer
@@ -108,6 +109,14 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(SummaryNeeds)
     async def summary_needs(_: Request, exc: SummaryNeeds):
         return _error(409, exc.code, exc.message)
+
+    @app.exception_handler(SummaryDraftNotFound)
+    async def summary_draft_not_found(_: Request, exc: SummaryDraftNotFound):
+        return _error(404, "draft_not_found", str(exc) or "summary draft not found")
+
+    @app.exception_handler(SummaryInvalidRequest)
+    async def summary_invalid_request(_: Request, exc: SummaryInvalidRequest):
+        return _error(422, "invalid_request", str(exc) or "invalid summary request")
 
     @app.exception_handler(SummaryModelError)
     async def summary_model_error(_: Request, exc: SummaryModelError):

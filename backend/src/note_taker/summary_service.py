@@ -13,6 +13,7 @@ from note_taker.models import SummarizableBook, SummaryDraft
 from note_taker.settings_store import SettingsStore
 from note_taker.summary_common import (
     SummaryDisabled,
+    SummaryDraftNotFound,
     book_title,
     disabled_reason,
     require_summaries_enabled,
@@ -113,14 +114,14 @@ class SummaryService:
         self.require_enabled()
         previous = self._drafts.get(slug)
         if previous is None:
-            raise LookupError(f"no summary draft for {slug}")
+            raise SummaryDraftNotFound(f"no summary draft for {slug}")
         draft = previous.model_copy(update={"body": body, "updated_at": self._now()})
         return self._drafts.put(draft)
 
     def regenerate(self, slug: str) -> SummaryDraft:
         previous = self._drafts.get(slug)
         if previous is None:
-            raise LookupError(f"no summary draft for {slug}")
+            raise SummaryDraftNotFound(f"no summary draft for {slug}")
         return self.generate(slug, previous.selected_note_ids)
 
     def push(
