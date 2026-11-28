@@ -12,6 +12,8 @@ from note_taker.books import BookNotFound
 from note_taker.git_publisher import GitError
 from note_taker.push_service import PushError
 from note_taker.redact import mask_credentials
+from note_taker.summary_ollama import SummaryModelError
+from note_taker.summary_service import SummaryDisabled, SummaryNeeds
 
 # Every failure leaves the API as {"error": {"code", "message"[, "fields"]}}: the renderer
 # has one shape to handle, and messages never carry stack traces, file paths or credentials.
@@ -98,6 +100,18 @@ def install_error_handlers(app: FastAPI) -> None:
         else:
             message = mask_credentials(str(exc))
         return _error(status, exc.code, message)
+
+    @app.exception_handler(SummaryDisabled)
+    async def summary_disabled(_: Request, exc: SummaryDisabled):
+        return _error(403, "summaries_disabled", exc.reason)
+
+    @app.exception_handler(SummaryNeeds)
+    async def summary_needs(_: Request, exc: SummaryNeeds):
+        return _error(409, exc.code, exc.message)
+
+    @app.exception_handler(SummaryModelError)
+    async def summary_model_error(_: Request, exc: SummaryModelError):
+        return _error(502, "summary_model_failed", str(exc) or "summary model failed")
 
     @app.exception_handler(GitError)
     async def git_error(_: Request, exc: GitError):

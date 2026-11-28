@@ -17,6 +17,7 @@ from note_taker.models import Batch, BatchStatus, ExtractorKind, Settings
 from note_taker.paths import DataPaths, repo_dir
 from note_taker.push_service import PushService
 from note_taker.settings_store import SettingsStore
+from note_taker.summary_service import SummaryService
 
 
 class ApiError(Exception):
@@ -45,6 +46,7 @@ class Services:
     git_factory: Callable[[], GitPublisher]
     extractor_provider: Callable[[ExtractorKind | None], Extractor]
     push: PushService
+    summaries: SummaryService
     queue: ExtractionQueue
     janitor: Janitor
     now: Callable[[], datetime] = utcnow
