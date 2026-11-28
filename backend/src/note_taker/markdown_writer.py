@@ -7,8 +7,9 @@ import yaml
 from note_taker.models import Book, Capture, Highlight, Source
 
 # Anchored to a whole line: highlight text is always "> "-prefixed, so quoted text can
-# never forge a marker and cause a real highlight to be skipped.
-_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
+# never forge a marker and cause a real highlight to be skipped. Shared with summary_notes
+# so repo parsing and append idempotency agree on what counts as a real marker.
+HIGHLIGHT_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
 
 
 def _one_line(s: str) -> str:
@@ -75,7 +76,7 @@ def read_frontmatter(text: str) -> dict | None:
 
 
 def existing_marker_ids(text: str) -> set[str]:
-    return set(_MARKER_RE.findall(text))
+    return set(HIGHLIGHT_MARKER_RE.findall(text))
 
 
 def append_highlights(
