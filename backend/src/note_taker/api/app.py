@@ -109,7 +109,6 @@ def _build_services(
         extractor_provider=provider,
         push=PushService(store, books, git, settings, events, config.tz),
         summaries=SummaryService(
-            paths,
             settings_store,
             store,
             books,
