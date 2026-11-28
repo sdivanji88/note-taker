@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 # One clone, one working tree: two pushes interleaving pull/write/commit would
 # corrupt each other's rollback, so every push (and recovery) is serialized.
 _PUSH_LOCK = threading.Lock()
+# Public alias for SummaryService (and any other git write path) to share the lock.
+push_lock = _PUSH_LOCK
 
 _SYNC_TIMEOUT_S = 10.0
 
