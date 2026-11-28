@@ -13,7 +13,13 @@ import {
   type NewBook,
   type PushResult,
   type RepoHealth,
+  type SelectableNote,
   type Settings,
+  type SummarizableBook,
+  type SummaryDraft,
+  type SummaryPushOptions,
+  type SummaryPushResult,
+  type SummaryStatus,
   type UploadResult
 } from './types'
 
@@ -149,6 +155,25 @@ export function createClient(cfg: BackendConfig) {
       return () => es.close()
     },
 
-    push: (batchId: string) => request<PushResult>('POST', `/batches/${enc(batchId)}/push`)
+    push: (batchId: string) => request<PushResult>('POST', `/batches/${enc(batchId)}/push`),
+
+    getSummaryStatus: () => request<SummaryStatus>('GET', '/summaries/status'),
+    listSummarizableBooks: () => request<SummarizableBook[]>('GET', '/summaries/books'),
+    listSummaryNotes: (slug: string) =>
+      request<SelectableNote[]>('GET', `/summaries/books/${enc(slug)}/notes`),
+    getSummaryDraft: (slug: string) =>
+      request<SummaryDraft>('GET', `/summaries/books/${enc(slug)}/draft`),
+    generateSummary: (slug: string, noteIds: string[]) =>
+      request<SummaryDraft>('POST', `/summaries/books/${enc(slug)}/generate`, {
+        json: { note_ids: noteIds }
+      }),
+    updateSummaryDraft: (slug: string, body: string) =>
+      request<SummaryDraft>('PUT', `/summaries/books/${enc(slug)}/draft`, { json: { body } }),
+    regenerateSummary: (slug: string) =>
+      request<SummaryDraft>('POST', `/summaries/books/${enc(slug)}/regenerate`),
+    pushSummary: (slug: string, opts: SummaryPushOptions = {}) =>
+      request<SummaryPushResult>('POST', `/summaries/books/${enc(slug)}/push`, {
+        json: { replace: !!opts.replace, push_sources: !!opts.push_sources }
+      })
   }
 }
