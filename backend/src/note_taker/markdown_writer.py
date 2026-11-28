@@ -1,10 +1,11 @@
 import re
+from dataclasses import dataclass
 from datetime import tzinfo
 from pathlib import Path
 
 import yaml
 
-from note_taker.models import Book, Capture, Highlight, NoteSource, SelectableNote, Source
+from note_taker.models import Book, Capture, Highlight, Source
 
 # Anchored to a whole line: highlight text is always "> "-prefixed, so quoted text can
 # never forge a marker and cause a real highlight to be skipped. Shared so repo parsing
@@ -112,35 +113,41 @@ def existing_marker_ids(text: str) -> set[str]:
     return set(HIGHLIGHT_MARKER_RE.findall(text))
 
 
-def parse_repo_notes(text: str, book_slug: str) -> list[SelectableNote]:
-    """Inverse of render_section: split a book file into SelectableNotes at highlight markers.
+@dataclass(frozen=True)
+class HighlightSection:
+    """One rendered highlight section, without pool/DTO concerns (no book slug or source)."""
+
+    id: str
+    highlight: str
+    note: str | None
+    page: int | None
+
+
+def parse_highlight_sections(text: str) -> list[HighlightSection]:
+    """Inverse of render_section: split a book file at line-anchored highlight markers.
 
     Markers indented or inside blockquotes are ignored — same forge rule as append_highlights.
-    Lives beside render_section so heading / blockquote / **Note:** grammar has one owner.
     """
     normalized = normalize_newlines(text)
-    notes: list[SelectableNote] = []
+    sections: list[HighlightSection] = []
     prev_end = 0
     for match in HIGHLIGHT_MARKER_RE.finditer(normalized):
         section = normalized[prev_end : match.start()]
-        highlight_id = match.group(1)
-        body_text, title = _section_text_and_title(section)
+        highlight, note = _section_highlight_and_note(section)
         page_match = _PAGE_RE.search(section)
-        notes.append(
-            SelectableNote(
-                id=highlight_id,
-                book_slug=book_slug,
-                title=title,
-                text=body_text,
+        sections.append(
+            HighlightSection(
+                id=match.group(1),
+                highlight=highlight,
+                note=note,
                 page=int(page_match.group(1)) if page_match else None,
-                source=NoteSource.repo,
             )
         )
         prev_end = match.end()
-    return notes
+    return sections
 
 
-def _section_text_and_title(section: str) -> tuple[str, str]:
+def _section_highlight_and_note(section: str) -> tuple[str, str | None]:
     quote_lines: list[str] = []
     note_lines: list[str] = []
     in_note = False
@@ -161,12 +168,11 @@ def _section_text_and_title(section: str) -> tuple[str, str]:
             note_lines.append(line[2:] if line.startswith("  ") else line)
     highlight = "\n".join(quote_lines).strip()
     note = "\n".join(note_lines).strip()
-    text = combine_highlight_and_note(highlight, note or None)
-    return text, title_from_text(highlight)
+    return highlight, note or None
 
 
 def combine_highlight_and_note(highlight: str, note: str | None) -> str:
-    """Prompt/checklist text: highlight body plus optional margin note."""
+    """Joined text for prompts/checklists: highlight body plus optional margin note."""
     highlight = highlight.strip()
     if note and note.strip():
         return f"{highlight}\n\n{note.strip()}" if highlight else note.strip()
