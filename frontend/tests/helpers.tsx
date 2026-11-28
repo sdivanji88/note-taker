@@ -89,6 +89,18 @@ export function fakeClient(overrides: Record<string, unknown> = {}) {
     retryCapture: vi.fn(),
     getSettings: vi.fn().mockResolvedValue({ extractor: { kind: 'tesseract' } }),
     push: vi.fn(),
+    getSummaryStatus: vi.fn().mockResolvedValue({
+      enabled: false,
+      model: '',
+      disabled_reason: 'Summaries are off. Enable them in Settings.'
+    }),
+    listSummarizableBooks: vi.fn().mockResolvedValue([]),
+    listSummaryNotes: vi.fn().mockResolvedValue([]),
+    getSummaryDraft: vi.fn().mockRejectedValue(new Error('no draft')),
+    generateSummary: vi.fn(),
+    updateSummaryDraft: vi.fn(),
+    regenerateSummary: vi.fn(),
+    pushSummary: vi.fn(),
     imageUrl: vi.fn((id: string) => `http://127.0.0.1:1/captures/${id}/image?token=t`),
     subscribe: vi.fn((_id: string, cb: (e: BatchEvent) => void, state?: (s: SubscriptionState) => void) => {
       listener = cb

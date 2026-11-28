@@ -6,7 +6,7 @@ import { batch, book, fakeClient, renderWith, summary } from './helpers'
 
 const noop = () => {}
 const list = (client: ReturnType<typeof fakeClient>['client'], over = {}) =>
-  renderWith(client, <BatchList onOpenBatch={noop} onSettings={noop} {...over} />)
+  renderWith(client, <BatchList onOpenBatch={noop} onSettings={noop} onSummarize={noop} {...over} />)
 
 describe('BatchList', () => {
   it('shows expiry banner when a batch is expiring_soon', async () => {
