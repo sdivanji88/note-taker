@@ -18,6 +18,7 @@ from note_taker.models import (
     Capture,
     CaptureStatus,
     Highlight,
+    NotesRepoSettings,
     Settings,
 )
 from note_taker.redact import mask_credentials
@@ -52,8 +53,87 @@ class PushResult:
     batch_deleted: bool
 
 
-def _detail(exc: BaseException) -> str:
+def git_detail(exc: BaseException) -> str:
+    """Stderr for GitError, else str(exc) — shared by every git write path."""
     return exc.stderr.strip() if isinstance(exc, GitError) else str(exc)
+
+
+# Keep the private name so existing call sites inside this module stay short.
+_detail = git_detail
+
+
+def check_repo(git: GitPublisher, books_dir: str, notes_repo: NotesRepoSettings) -> None:
+    """Refuse a write when the clone is missing, dirty, on the wrong branch, or wrong remote.
+
+    Shared by batch push and summary push so refusal codes stay one place.
+    """
+    if not git.is_cloned():
+        raise PushError("not_cloned", f"notes repo is not cloned at {git.repo_dir}")
+    try:
+        dirty = git.is_dirty(books_dir)
+    except GitError as exc:
+        raise PushError("git_failed", git_detail(exc)) from exc
+    if dirty:
+        # Never reset the user's work away; they must commit or discard it themselves.
+        raise PushError("dirty_repo", "notes repo has uncommitted changes")
+    if (problem := clone_mismatch(git, notes_repo)) is not None:
+        raise problem
+
+
+def clone_mismatch(git: GitPublisher, notes_repo: NotesRepoSettings) -> PushError | None:
+    """Branch/remote mismatch for a live clone, or git_failed. None when fine."""
+    # Pushing does `HEAD:refs/heads/<branch>`, so from any other branch it would
+    # publish that branch's commits to the configured one; and an `origin` other
+    # than the configured remote would publish to a repo the user did not pick.
+    try:
+        branch = git.current_branch()
+        origin = git.origin_url() if notes_repo.remote_url else None
+    except GitError as exc:
+        return PushError("git_failed", git_detail(exc))
+    if branch != notes_repo.branch:
+        where = f"on {branch}" if branch else "on a detached HEAD"
+        return PushError(
+            "wrong_branch",
+            mask_credentials(
+                f"the notes clone is {where}; check out {notes_repo.branch} "
+                "or change the branch in Settings"
+            ),
+        )
+    if notes_repo.remote_url and not same_remote(origin or "", notes_repo.remote_url):
+        return PushError(
+            "remote_mismatch",
+            mask_credentials(
+                f"the notes clone's origin is {origin or 'not set'}, but Settings say "
+                f"{notes_repo.remote_url}; fix origin in the clone or change the remote in Settings"
+            ),
+        )
+    return None
+
+
+def rollback_failed_push(
+    git: GitPublisher,
+    *,
+    log_label: str,
+    log_id: str,
+    pre: str | None,
+    attempted: list[Path],
+    exc: Exception,
+) -> NoReturn:
+    """Roll the clone back to `pre` (when known) and re-raise as PushError for GitError."""
+    detail = git_detail(exc)
+    if pre is not None:
+        try:
+            git.rollback(pre, attempted)
+        except Exception as rb_exc:  # noqa: BLE001  # reported with the original error, not swallowed
+            # Report both: the user needs the original cause and to know the clone
+            # may need manual attention before the next push.
+            log.error("rollback failed %s=%s: %s", log_label, log_id, git_detail(rb_exc))
+            detail = f"{detail}\nrollback failed: {git_detail(rb_exc)}"
+    if isinstance(exc, GitError):
+        raise PushError("git_failed", detail) from exc
+    if isinstance(exc, PushError):
+        raise exc
+    raise exc
 
 
 def _section_key(capture: Capture, batch: Batch) -> tuple:
@@ -103,7 +183,7 @@ class PushService:
         with _PUSH_LOCK:
             git = self._git_factory()
             books_dir = self._settings().notes_repo.books_dir
-            self._check_repo(git, books_dir)
+            check_repo(git, books_dir, self._settings().notes_repo)
             # Snapshot and the `pushing` flag are taken under one store lock hold: from
             # then on the API refuses edits, so what we write is exactly what was reviewed.
             batch = self._store.modify(batch_id, _set_status(BatchStatus.pushing), touch=False)
@@ -246,7 +326,7 @@ class PushService:
             git = self._git_factory()
             if not git.is_cloned() or git.is_dirty(self._settings().notes_repo.books_dir):
                 return
-            if (problem := self._clone_mismatch(git)) is not None:
+            if (problem := clone_mismatch(git, self._settings().notes_repo)) is not None:
                 # Never rebase a branch the user checked out for their own work.
                 log.info("repo sync skipped: %s", problem)
                 return
@@ -256,19 +336,6 @@ class PushService:
             log.info("repo sync skipped: %s", _detail(exc))
         finally:
             _PUSH_LOCK.release()
-
-    def _check_repo(self, git: GitPublisher, books_dir: str) -> None:
-        if not git.is_cloned():
-            raise PushError("not_cloned", f"notes repo is not cloned at {git.repo_dir}")
-        try:
-            dirty = git.is_dirty(books_dir)
-        except GitError as exc:
-            raise PushError("git_failed", _detail(exc)) from exc
-        if dirty:
-            # Never reset the user's work away; they must commit or discard it themselves.
-            raise PushError("dirty_repo", "notes repo has uncommitted changes")
-        if (problem := self._clone_mismatch(git)) is not None:
-            raise problem
 
     def clone_problem(self) -> PushError | None:
         """Why a push from the existing clone would be refused for branch/remote reasons.
@@ -285,38 +352,9 @@ class PushService:
             return None
         try:
             git = self._git_factory()
-            return self._clone_mismatch(git) if git.is_cloned() else None
+            return clone_mismatch(git, self._settings().notes_repo) if git.is_cloned() else None
         finally:
             _PUSH_LOCK.release()
-
-    def _clone_mismatch(self, git: GitPublisher) -> PushError | None:
-        # Pushing does `HEAD:refs/heads/<branch>`, so from any other branch it would
-        # publish that branch's commits to the configured one; and an `origin` other
-        # than the configured remote would publish to a repo the user did not pick.
-        repo = self._settings().notes_repo
-        try:
-            branch = git.current_branch()
-            origin = git.origin_url() if repo.remote_url else None
-        except GitError as exc:
-            return PushError("git_failed", _detail(exc))
-        if branch != repo.branch:
-            where = f"on {branch}" if branch else "on a detached HEAD"
-            return PushError(
-                "wrong_branch",
-                mask_credentials(
-                    f"the notes clone is {where}; check out {repo.branch} "
-                    "or change the branch in Settings"
-                ),
-            )
-        if repo.remote_url and not same_remote(origin or "", repo.remote_url):
-            return PushError(
-                "remote_mismatch",
-                mask_credentials(
-                    f"the notes clone's origin is {origin or 'not set'}, but Settings say "
-                    f"{repo.remote_url}; fix origin in the clone or change the remote in Settings"
-                ),
-            )
-        return None
 
     def _group_by_book(self, batch: Batch, captures: list[Capture]) -> dict[str, _Group]:
         groups: dict[str, _Group] = {}
@@ -376,26 +414,16 @@ class PushService:
             self._progress(batch_id, "pushing")
             git.push()
             return git.head(), files, written
-        except Exception as exc:  # noqa: BLE001  # any failure (not just git) must roll back; _rollback re-raises
-            self._rollback(git, batch_id, pre, attempted, exc)
-
-    def _rollback(
-        self, git: GitPublisher, batch_id: str, pre: str | None, attempted: list[Path],
-        exc: Exception,
-    ) -> NoReturn:
-        detail = _detail(exc)
-        if pre is not None:
-            try:
-                git.rollback(pre, attempted)
-            except Exception as rb_exc:  # noqa: BLE001  # reported with the original error, not swallowed
-                # Report both: the user needs the original cause and to know the clone
-                # may need manual attention before the next push.
-                log.error("rollback failed batch=%s: %s", batch_id, _detail(rb_exc))
-                detail = f"{detail}\nrollback failed: {_detail(rb_exc)}"
-        log.error("push failed batch=%s: %s", batch_id, detail)
-        if isinstance(exc, GitError):
-            raise PushError("git_failed", detail) from exc
-        raise exc
+        except Exception as exc:  # noqa: BLE001  # any failure (not just git) must roll back; re-raises
+            log.error("push failed batch=%s: %s", batch_id, _detail(exc))
+            rollback_failed_push(
+                git,
+                log_label="batch",
+                log_id=batch_id,
+                pre=pre,
+                attempted=attempted,
+                exc=exc,
+            )
 
     def _landed_captures(self, git: GitPublisher, batch: Batch, books_dir: str) -> set[str]:
         remote_markers: dict[str, set[str]] = {}

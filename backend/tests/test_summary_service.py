@@ -86,7 +86,6 @@ def make_service(
     fake = fake or FakeText()
 
     svc = SummaryService(
-        paths=data_paths,
         settings_store=settings_store,
         store=store,
         books=books,
