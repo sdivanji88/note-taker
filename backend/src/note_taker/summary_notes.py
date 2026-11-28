@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 
 from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog
-from note_taker.markdown_writer import HIGHLIGHT_MARKER_RE, normalize_newlines
+from note_taker.markdown_writer import parse_repo_notes
 from note_taker.models import (
     BatchStatus,
     Capture,
@@ -22,35 +21,9 @@ from note_taker.models import (
 log = logging.getLogger(__name__)
 
 _TITLE_MAX = 80
-_PAGE_RE = re.compile(r"^##\s+p\.(\d+)\b", re.MULTILINE)
-_NOTE_RE = re.compile(r"^\*\*Note:\*\*\s*(.*)$")
 
-
-def parse_repo_notes(text: str, book_slug: str) -> list[SelectableNote]:
-    """Split a book markdown file into SelectableNotes at line-anchored highlight markers.
-
-    Markers indented or inside blockquotes (e.g. `> <!-- nt:highlight=… -->`) are ignored —
-    same rule as markdown_writer.append_highlights idempotency.
-    """
-    normalized = normalize_newlines(text)
-    notes: list[SelectableNote] = []
-    prev_end = 0
-    for match in HIGHLIGHT_MARKER_RE.finditer(normalized):
-        section = normalized[prev_end : match.start()]
-        highlight_id = match.group(1)
-        body_text, title = _section_text_and_title(section)
-        notes.append(
-            SelectableNote(
-                id=highlight_id,
-                book_slug=book_slug,
-                title=title,
-                text=body_text,
-                page=_page_from_section(section),
-                source=NoteSource.repo,
-            )
-        )
-        prev_end = match.end()
-    return notes
+# Re-export so existing tests / callers can import parse from this module.
+__all__ = ["parse_repo_notes", "collect_notes", "list_summarizable_books"]
 
 
 def collect_notes(
@@ -134,38 +107,6 @@ def _note_from_highlight(
         batch_id=batch_id,
         capture_id=capture.id,
     )
-
-
-def _page_from_section(section: str) -> int | None:
-    match = _PAGE_RE.search(section)
-    return int(match.group(1)) if match else None
-
-
-def _section_text_and_title(section: str) -> tuple[str, str]:
-    quote_lines: list[str] = []
-    note_lines: list[str] = []
-    in_note = False
-    for line in section.splitlines():
-        if line.startswith(">"):
-            in_note = False
-            # "> text" / ">" / ">text" — strip the blockquote marker the writer always emits.
-            rest = line[1:]
-            if rest.startswith(" "):
-                rest = rest[1:]
-            quote_lines.append(rest)
-            continue
-        note_match = _NOTE_RE.match(line)
-        if note_match:
-            in_note = True
-            note_lines.append(note_match.group(1))
-            continue
-        if in_note:
-            # Continuation lines are indented two spaces by the writer.
-            note_lines.append(line[2:] if line.startswith("  ") else line)
-    highlight = "\n".join(quote_lines).strip()
-    note = "\n".join(note_lines).strip()
-    text = _combine_highlight_and_note(highlight, note or None)
-    return text, _title_from_text(highlight)
 
 
 def _combine_highlight_and_note(highlight: str, note: str | None) -> str:
