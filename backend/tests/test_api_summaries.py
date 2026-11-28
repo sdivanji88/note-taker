@@ -51,6 +51,24 @@ def test_generate_forbidden_when_disabled(client):
     assert error_code(r) == "summaries_disabled"
 
 
+def test_list_books_forbidden_when_disabled(client):
+    r = client.get("/summaries/books", headers=H)
+    assert r.status_code == 403
+    assert error_code(r) == "summaries_disabled"
+
+
+def test_list_notes_forbidden_when_disabled(client):
+    r = client.get("/summaries/books/x/notes", headers=H)
+    assert r.status_code == 403
+    assert error_code(r) == "summaries_disabled"
+
+
+def test_get_draft_forbidden_when_disabled(client):
+    r = client.get("/summaries/books/x/draft", headers=H)
+    assert r.status_code == 403
+    assert error_code(r) == "summaries_disabled"
+
+
 def test_generate_happy_path_with_fake_text(make_app):
     fake = FakeText(text="GROUNDED SUMMARY")
     client = make_app(text_client_factory=lambda: fake)

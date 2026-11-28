@@ -50,16 +50,19 @@ def summary_status(svc: Svc) -> dict:
 
 @router.get("/summaries/books")
 def list_summarizable_books(svc: Svc) -> list[SummarizableBook]:
+    svc.summaries.require_enabled()
     return svc.summaries.list_books()
 
 
 @router.get("/summaries/books/{slug}/notes")
 def list_notes(slug: str, svc: Svc) -> list[SelectableNote]:
+    svc.summaries.require_enabled()
     return svc.summaries.list_notes(slug)
 
 
 @router.get("/summaries/books/{slug}/draft")
 def get_draft(slug: str, svc: Svc) -> SummaryDraft:
+    svc.summaries.require_enabled()
     return _draft_or_404(svc.summaries.get_draft(slug), slug)
 
 
