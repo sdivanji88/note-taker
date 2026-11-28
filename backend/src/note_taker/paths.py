@@ -42,6 +42,14 @@ class DataPaths:
         # rather than needing invalidation logic.
         return self.previews_dir(batch_id) / f"{capture_id}-r{rotation}.jpg"
 
+    @property
+    def summaries_dir(self) -> Path:
+        return self.root / "summaries"
+
+    def summary_draft_file(self, slug: str) -> Path:
+        # Slug is already app-controlled; keep filename = slug + .json.
+        return self.summaries_dir / f"{slug}.json"
+
 
 def repo_dir(paths: DataPaths, settings: Settings) -> Path:
     local = settings.notes_repo.local_path

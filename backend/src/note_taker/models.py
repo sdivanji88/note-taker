@@ -201,6 +201,15 @@ class SummarySettings(BaseModel):
         return data
 
 
+class SummaryDraft(BaseModel):
+    book_slug: str
+    selected_note_ids: list[str]
+    body: str
+    model: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class Settings(BaseModel):
     notes_repo: NotesRepoSettings = Field(default_factory=NotesRepoSettings)
     extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
