@@ -185,7 +185,24 @@ class BatchSettings(BaseModel):
     warn_days_before: int = 7
 
 
+class SummarySettings(BaseModel):
+    enabled: bool = False
+    model: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _strip(cls, data):
+        # Pasted model tags often carry trailing spaces; treat whitespace-only as blank.
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if isinstance(data.get("model"), str):
+            data["model"] = data["model"].strip()
+        return data
+
+
 class Settings(BaseModel):
     notes_repo: NotesRepoSettings = Field(default_factory=NotesRepoSettings)
     extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
     batches: BatchSettings = Field(default_factory=BatchSettings)
+    summaries: SummarySettings = Field(default_factory=SummarySettings)
