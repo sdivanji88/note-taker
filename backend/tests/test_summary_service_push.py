@@ -9,6 +9,7 @@ from conftest import dt
 from push_helpers import git, push_env, remote_text
 
 from note_taker.git_publisher import GitPublisher
+from note_taker.markdown_writer import render_summary_section
 from note_taker.models import (
     CaptureStatus,
     Highlight,
@@ -198,6 +199,31 @@ def test_push_replace_requires_flag(env):
     assert "Second summary." in text
     assert "First summary." not in text
     assert env.drafts.get("dune") is None
+
+
+def test_push_needs_replace_when_summary_appears_after_pull(env):
+    """Remote gains a summary while the local clone is behind; push must 409, not 500."""
+    _seed_book(env.clone, env.remote)
+    sibling = env.clone.parent / "sibling"
+    GitPublisher(sibling, str(env.remote), "main").clone()
+    book = sibling / "books" / "dune.md"
+    book.write_text(
+        book.read_text(encoding="utf-8") + "\n" + render_summary_section("Remote summary.") + "\n",
+        encoding="utf-8",
+    )
+    git(sibling, "add", "books/dune.md")
+    git(sibling, "commit", "-m", "remote summary")
+    git(sibling, "push", "origin", "main")
+
+    assert "<!-- nt:summary -->" not in (env.clone / "books" / "dune.md").read_text(encoding="utf-8")
+    _put_draft(env, note_ids=["01REPOA"], body="Local draft summary.")
+
+    with pytest.raises(SummaryNeeds) as exc_info:
+        env.svc.push("dune")
+    assert exc_info.value.code == "needs_replace"
+    assert env.drafts.get("dune") is not None
+    assert "Remote summary." in remote_text(env)
+    assert "Local draft summary." not in remote_text(env)
 
 
 def test_push_dirty_repo(env):

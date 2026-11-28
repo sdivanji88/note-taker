@@ -12,6 +12,7 @@ from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog
 from note_taker.git_publisher import GitPublisher
 from note_taker.markdown_writer import (
+    SummaryExistsError,
     append_highlights,
     existing_marker_ids,
     has_summary,
@@ -101,6 +102,15 @@ def publish_summary(
                 notes=batch_notes if push_sources else [],
                 replace=replace, books_dir=books_dir, title=title, tz=tz,
             )
+        except SummaryExistsError as exc:
+            # pull_rebase can introduce a remote summary the pre-pull gate missed;
+            # same confirm UX as the local has_summary check (never a bare 500).
+            raise SummaryNeeds(
+                "needs_replace",
+                "This book already has a summary; confirm replace to overwrite it.",
+            ) from exc
+        except SummaryNeeds:
+            raise
         except Exception:
             log.exception("summary push failed slug=%s", slug)
             raise
