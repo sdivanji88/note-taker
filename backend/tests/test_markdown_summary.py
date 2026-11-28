@@ -82,6 +82,34 @@ def test_upsert_replace_preserves_highlights(tmp_path):
     upsert_summary(p, BOOK, "old", replace=False)
     assert upsert_summary(p, BOOK, "new", replace=True) == "replaced"
     text = p.read_text()
+    assert text.startswith("---\n")
+    assert "title: Permutation City" in text
+    assert "> Dust theory." in text
     assert "<!-- nt:highlight=01HXYZ -->" in text
     assert text.count("<!-- nt:summary -->") == 1
     assert "new" in text and "old" not in text
+
+
+def test_upsert_replace_ignores_decoy_summary_heading(tmp_path):
+    """Hand-added ## Summary without a marker must not be wiped on replace."""
+    p = tmp_path / "books" / "pc.md"
+    capture = Capture(source=Source.photo, page=1, captured_at=dt(2026, 11, 8, 21, 14))
+    highlight = Highlight(id="01HXYZ", text="Dust theory.", note=None)
+    append_highlights(p, BOOK, [(capture, highlight)], UTC)
+    # Insert a decoy ## Summary before the highlight section (no nt:summary marker).
+    raw = p.read_text()
+    decoy = "## Summary\n\nReader's own notes — leave me alone.\n\n"
+    # Place decoy after frontmatter/title, before the highlight heading.
+    insert_at = raw.index("## p.")
+    p.write_text(raw[:insert_at] + decoy + raw[insert_at:])
+    upsert_summary(p, BOOK, "old machine summary", replace=False)
+    assert upsert_summary(p, BOOK, "new machine summary", replace=True) == "replaced"
+    text = p.read_text()
+    assert text.startswith("---\n")
+    assert "title: Permutation City" in text
+    assert "Reader's own notes — leave me alone." in text
+    assert "> Dust theory." in text
+    assert "<!-- nt:highlight=01HXYZ -->" in text
+    assert "new machine summary" in text
+    assert "old machine summary" not in text
+    assert text.count("<!-- nt:summary -->") == 1
