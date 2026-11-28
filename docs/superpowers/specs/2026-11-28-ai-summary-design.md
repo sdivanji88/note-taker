@@ -1,7 +1,7 @@
 # Optional AI book summary — design
 
 **Date:** 2026-11-28  
-**Status:** Approved for planning  
+**Status:** Approved / implemented  
 **Context:** v1 capture → review → push is on `main`. Users reread `books/<slug>.md` outside the app. This feature adds an optional, local, grounded summary over one book’s notes so the reader can refresh themes before applying them at work or catch up after a long gap.
 
 ## 1. Goal
