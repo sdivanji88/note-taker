@@ -199,3 +199,26 @@
 - Deleted local and remote `polish/deferred-findings`.
 
 **Next session**: Triage "Found while polishing" or clean leftover branches/worktrees.
+
+### Session 7 -- 2026-11-28 (optional AI book summary)
+
+**Duration**: ~half day wall clock (brainstorm + SDD + Task 12 gates)
+**Goal**: Design and implement optional grounded AI book summaries via subagent-driven development + TDD.
+
+**What was done**:
+- Brainstormed and committed design spec + 12-task plan; executed Tasks 1–11 on `feat/ai-summary` worktree with TDD and per-task reviews.
+- Task 12: hard gates green (test 601+263, integration 241, architecture PASS after module splits / typed errors); soft lint/code-review reported; PRODUCT/ARCHITECTURE/feature_list/handoff updated.
+
+**Decisions**:
+- Local Ollama text model separate from vision; Settings toggle off by default; one book; Gemini-style lede+sections output; no follow-up Q&A; push-sources-first one commit.
+
+**Issues**:
+- Soft ruff findings in summary tests (non-blocking).
+- Manual live Ollama smoke still pending.
+
+**Benchmark Results**:
+- `scripts/test.sh` exit 0: pytest 601 passed, 3 deselected; vitest 263.
+- `scripts/integration.sh` exit 0: 241 passed.
+- `scripts/architecture-review.sh` exit 0: PASS via `agent`.
+
+**Next session**: PR for `feat/ai-summary`; optional live summary smoke.

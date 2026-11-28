@@ -15,6 +15,7 @@ As a reader of fiction and work-related non-fiction who marks paper books with a
 - When I finish a reading session with photos of highlighted pages, I want to drop them all in at once and fix the drafts, so that my takeaways land in my notes repo without retyping.
 - When I highlight in Kindle, I want to paste the highlight into the same review flow, so that physical and Kindle reading end up in one place.
 - When I want to apply a work book (e.g. *A Philosophy of Software Design*), I want one markdown file per book, so that I can reread every takeaway in one sitting.
+- When I want to refresh a book's themes before applying them at work, or catch up after a long gap, I want an optional grounded summary over notes I select for one book, so the takeaways land as one editable `## Summary` section in that book's markdown file.
 
 ## Scope
 
@@ -25,14 +26,16 @@ As a reader of fiction and work-related non-fiction who marks paper books with a
 - One-page-at-a-time review/edit with approve/discard
 - Append highlights as markdown sections to `books/<slug>.md` in the user's GitHub repo; one commit per push
 - Batch lifecycle: several open batches, delete on done, 30-day expiry (configurable) with warning; the batch list marks an expiring batch with a pill ("Expires in N days", "Expires within a day"), backing out of an empty batch or a blank Kindle entry removes it, and a notice on the batch list says when the notes clone is on the wrong branch or remote so the user learns before a push is refused
+- Optional AI book summary (off by default): Settings toggle + Ollama text model; Summarize wizard picks one book, selects notes from the repo and/or approved-in-batch captures, generates a grounded local draft, edits/regenerates, then pushes one `## Summary` section (`<!-- nt:summary -->`) — with confirm-to-replace and push-sources-first when needed
 
 ### Out of scope
 
-- Search, tagging or browsing inside the app (the repo is the reading surface)
+- Search, tagging, or general in-app browsing (the repo is the reading surface); the Summarize note-selection UI is the only exception
 - Importing Kindle "My Clippings" / exported notebooks
 - Phone capture, cloud extractors, multi-user/sync, HEIC input
 - Committing photos to the notes repo
 - Packaging/distribution (dev-mode run in v1)
+- Cross-book synthesis, chatty Q&A with the model, or cloud LLM providers for summaries
 
 ## Success metrics
 
