@@ -11,6 +11,20 @@ from note_taker.models import Book, Capture, Highlight, Source
 # so repo parsing and append idempotency agree on what counts as a real marker.
 HIGHLIGHT_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
 
+SUMMARY_MARKER = "<!-- nt:summary -->"
+SUMMARY_HEADING = "## Summary"
+# Whole-line only — same forge rule as highlight markers (blockquote / indent ignored).
+_SUMMARY_MARKER_RE = re.compile(rf"^{re.escape(SUMMARY_MARKER)}$", re.MULTILINE)
+# From the Summary heading through its terminator marker (non-greedy so trailing content stays).
+_SUMMARY_SECTION_RE = re.compile(
+    rf"^{re.escape(SUMMARY_HEADING)}\n(?:.*\n)*?^{re.escape(SUMMARY_MARKER)}\n?",
+    re.MULTILINE,
+)
+
+
+class SummaryExistsError(Exception):
+    """Book file already has a summary and replace was not requested."""
+
 
 def _one_line(s: str) -> str:
     # A newline in a heading or title would end the Markdown heading and turn the rest
@@ -108,3 +122,64 @@ def append_highlights(
         with path.open("ab") as f:
             f.write((lead + body).encode("utf-8"))
     return [h.id for _, h in fresh]
+
+
+def has_summary(text: str) -> bool:
+    return bool(_SUMMARY_MARKER_RE.search(_normalize_newlines(text)))
+
+
+def render_summary_section(body: str) -> str:
+    # Drop any marker lines the model (or a paste) may have echoed so we never emit two.
+    cleaned = "\n".join(
+        line for line in body.splitlines() if line.strip() != SUMMARY_MARKER
+    ).strip()
+    return f"{SUMMARY_HEADING}\n\n{cleaned}\n\n{SUMMARY_MARKER}\n"
+
+
+def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
+    """Write or replace the ## Summary section. Returns 'created' | 'replaced' | 'unchanged'.
+
+    Highlights stay append-only. Summary *replace* is the documented exception: the whole
+    file is rewritten as UTF-8 with LF so the old block can be swapped without corrupting
+    surrounding sections. Create-on-existing-file still appends bytes (CRLF prefix preserved).
+    """
+    section = render_summary_section(body)
+    raw = path.read_bytes() if path.exists() else None
+    if raw is not None and not raw.strip():
+        raw = None
+
+    if raw is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((render_new_file(book) + "\n" + section).encode("utf-8"))
+        return "created"
+
+    text = _normalize_newlines(raw.decode("utf-8"))
+    if has_summary(text):
+        if not replace:
+            raise SummaryExistsError("summary already exists; pass replace=True to overwrite")
+        match = _SUMMARY_SECTION_RE.search(text)
+        if match is None:
+            # Marker present but not a well-formed ## Summary … marker block: treat as
+            # "exists" for the refuse path above; for replace, append would duplicate the
+            # marker, so rewrite by appending a clean section after stripping orphan markers.
+            text = _SUMMARY_MARKER_RE.sub("", text)
+            if not text.endswith("\n"):
+                text += "\n"
+            path.write_bytes((text + "\n" + section).encode("utf-8"))
+            return "replaced"
+        if match.group(0) == section:
+            return "unchanged"
+        rewritten = text[: match.start()] + section + text[match.end() :]
+        # Exception to append-only: replace must rewrite the whole file as UTF-8 LF.
+        path.write_bytes(rewritten.encode("utf-8"))
+        return "replaced"
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lead = "\n" if raw.endswith(b"\n") else "\n\n"
+    with path.open("ab") as f:
+        f.write((lead + section).encode("utf-8"))
+    return "created"
+
+
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
