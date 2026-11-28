@@ -19,6 +19,23 @@ def test_settings_defaults_and_roundtrip(data_paths):
     assert SettingsStore(data_paths).load().extractor.kind == "tesseract"
 
 
+def test_summary_settings_default_off(data_paths):
+    s = SettingsStore(data_paths).load()
+    assert s.summaries.enabled is False
+    assert s.summaries.model == ""
+
+
+def test_summary_settings_round_trip(data_paths):
+    store = SettingsStore(data_paths)
+    s = store.load()
+    s.summaries.enabled = True
+    s.summaries.model = "llama3.2"
+    store.save(s)
+    loaded = SettingsStore(data_paths).load()
+    assert loaded.summaries.enabled is True
+    assert loaded.summaries.model == "llama3.2"
+
+
 def test_write_json_atomic_leaves_no_temp_files(tmp_path):
     write_json_atomic(tmp_path / "a.json", {"x": 1})
     assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
