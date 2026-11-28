@@ -85,7 +85,6 @@ def env(tmp_path, data_paths, bare_remote):
     settings_store.save(s)
     drafts = SummaryDraftStore(data_paths)
     svc = SummaryService(
-        paths=data_paths,
         settings_store=settings_store,
         store=base.store,
         books=base.books,
