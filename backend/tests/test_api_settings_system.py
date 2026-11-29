@@ -253,3 +253,34 @@ def test_put_settings_trims_and_expands_repo_fields(client, monkeypatch, tmp_pat
 def test_put_settings_blank_local_path_means_default(client):
     assert put_settings(client, local_path="   ").status_code == 200
     assert client.get("/settings", headers=H).json()["notes_repo"]["local_path"] is None
+
+
+def test_get_settings_summaries_default_off(client):
+    body = client.get("/settings", headers=H).json()
+    assert body["summaries"] == {"enabled": False, "model": ""}
+
+
+def test_put_settings_allows_empty_model_when_summaries_disabled(client):
+    s = client.get("/settings", headers=H).json()
+    s["summaries"] = {"enabled": False, "model": ""}
+    assert client.put("/settings", headers=H, json=s).status_code == 200
+
+
+def test_put_settings_rejects_blank_model_when_summaries_enabled(client):
+    s = client.get("/settings", headers=H).json()
+    s["summaries"] = {"enabled": True, "model": "   "}
+    r = client.put("/settings", headers=H, json=s)
+    assert r.status_code == 422
+    assert error_code(r) == "invalid_settings"
+    assert "summaries.model" in r.json()["error"]["fields"]
+
+
+def test_put_settings_strips_summaries_model(client):
+    s = client.get("/settings", headers=H).json()
+    s["summaries"] = {"enabled": True, "model": "  llama3.2  "}
+    r = client.put("/settings", headers=H, json=s)
+    assert r.status_code == 200, r.text
+    assert client.get("/settings", headers=H).json()["summaries"] == {
+        "enabled": True,
+        "model": "llama3.2",
+    }

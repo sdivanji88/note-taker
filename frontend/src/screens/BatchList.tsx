@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApi } from '../api/context'
-import { ApiError, type BatchSummary, type Book, type Health } from '../api/types'
+import { ApiError, type BatchSummary, type Book, type Health, type SummaryStatus } from '../api/types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ExpiryBanner from '../components/ExpiryBanner'
 import { errorMessage, expiryPillText, formatDate } from '../format'
@@ -8,13 +8,15 @@ import { errorMessage, expiryPillText, formatDate } from '../format'
 interface Props {
   onOpenBatch: (batchId: string) => void
   onSettings: () => void
+  onSummarize: () => void
 }
 
-export default function BatchList({ onOpenBatch, onSettings }: Props) {
+export default function BatchList({ onOpenBatch, onSettings, onSummarize }: Props) {
   const api = useApi()
   const [batches, setBatches] = useState<BatchSummary[] | null>(null)
   const [books, setBooks] = useState<Book[]>([])
   const [health, setHealth] = useState<Health | null>(null)
+  const [summaryStatus, setSummaryStatus] = useState<SummaryStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [booksError, setBooksError] = useState<string | null>(null)
   const [healthError, setHealthError] = useState<string | null>(null)
@@ -37,6 +39,10 @@ export default function BatchList({ onOpenBatch, onSettings }: Props) {
         setHealthError(null)
       },
       (e) => setHealthError(errorMessage(e))
+    )
+    void api.getSummaryStatus().then(
+      (s) => setSummaryStatus(s),
+      () => setSummaryStatus(null)
     )
     try {
       setBatches(await api.listBatches())
@@ -88,6 +94,17 @@ export default function BatchList({ onOpenBatch, onSettings }: Props) {
         <h1 ref={heading} tabIndex={-1}>Note Taker</h1>
         <div className="row">
           <button onClick={() => void newBatch()}>New batch</button>
+          <button
+            onClick={onSummarize}
+            disabled={summaryStatus == null || !!summaryStatus.disabled_reason}
+            title={
+              summaryStatus == null
+                ? 'Could not check Summaries status'
+                : (summaryStatus.disabled_reason ?? undefined)
+            }
+          >
+            Summarize
+          </button>
           <button onClick={onSettings}>Settings</button>
         </div>
       </header>

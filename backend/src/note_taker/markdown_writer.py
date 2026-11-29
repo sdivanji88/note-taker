@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from datetime import tzinfo
 from pathlib import Path
 
@@ -7,8 +8,42 @@ import yaml
 from note_taker.models import Book, Capture, Highlight, Source
 
 # Anchored to a whole line: highlight text is always "> "-prefixed, so quoted text can
-# never forge a marker and cause a real highlight to be skipped.
-_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
+# never forge a marker and cause a real highlight to be skipped. Shared so repo parsing
+# and append idempotency agree on what counts as a real marker.
+HIGHLIGHT_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
+_PAGE_RE = re.compile(r"^##\s+p\.(\d+)\b", re.MULTILINE)
+_NOTE_RE = re.compile(r"^\*\*Note:\*\*\s*(.*)$")
+_TITLE_MAX = 80
+
+SUMMARY_MARKER = "<!-- nt:summary -->"
+SUMMARY_HEADING = "## Summary"
+# Whole-line only — same forge rule as highlight markers (blockquote / indent ignored).
+_SUMMARY_MARKER_RE = re.compile(rf"^{re.escape(SUMMARY_MARKER)}$", re.MULTILINE)
+_SUMMARY_HEADING_RE = re.compile(rf"^{re.escape(SUMMARY_HEADING)}$", re.MULTILINE)
+
+
+def _find_summary_section_span(text: str) -> tuple[int, int] | None:
+    """Span of the managed ## Summary … marker block, or None if not well-formed.
+
+    Resolve by marker first, then the nearest preceding column-0 ## Summary. A hand-added
+    ## Summary earlier in the file (no marker) must not become the start of the replace span.
+    """
+    marker = _SUMMARY_MARKER_RE.search(text)
+    if marker is None:
+        return None
+    headings = list(_SUMMARY_HEADING_RE.finditer(text, 0, marker.start()))
+    if not headings:
+        return None
+    start = headings[-1].start()
+    end = marker.end()
+    if end < len(text) and text[end] == "\n":
+        end += 1
+    return start, end
+
+
+
+class SummaryExistsError(Exception):
+    """Book file already has a summary and replace was not requested."""
 
 
 def _one_line(s: str) -> str:
@@ -75,7 +110,82 @@ def read_frontmatter(text: str) -> dict | None:
 
 
 def existing_marker_ids(text: str) -> set[str]:
-    return set(_MARKER_RE.findall(text))
+    return set(HIGHLIGHT_MARKER_RE.findall(text))
+
+
+@dataclass(frozen=True)
+class HighlightSection:
+    """One rendered highlight section, without pool/DTO concerns (no book slug or source)."""
+
+    id: str
+    highlight: str
+    note: str | None
+    page: int | None
+
+
+def parse_highlight_sections(text: str) -> list[HighlightSection]:
+    """Inverse of render_section: split a book file at line-anchored highlight markers.
+
+    Markers indented or inside blockquotes are ignored — same forge rule as append_highlights.
+    """
+    normalized = normalize_newlines(text)
+    sections: list[HighlightSection] = []
+    prev_end = 0
+    for match in HIGHLIGHT_MARKER_RE.finditer(normalized):
+        section = normalized[prev_end : match.start()]
+        highlight, note = _section_highlight_and_note(section)
+        page_match = _PAGE_RE.search(section)
+        sections.append(
+            HighlightSection(
+                id=match.group(1),
+                highlight=highlight,
+                note=note,
+                page=int(page_match.group(1)) if page_match else None,
+            )
+        )
+        prev_end = match.end()
+    return sections
+
+
+def _section_highlight_and_note(section: str) -> tuple[str, str | None]:
+    quote_lines: list[str] = []
+    note_lines: list[str] = []
+    in_note = False
+    for line in section.splitlines():
+        if line.startswith(">"):
+            in_note = False
+            rest = line[1:]
+            if rest.startswith(" "):
+                rest = rest[1:]
+            quote_lines.append(rest)
+            continue
+        note_match = _NOTE_RE.match(line)
+        if note_match:
+            in_note = True
+            note_lines.append(note_match.group(1))
+            continue
+        if in_note:
+            note_lines.append(line[2:] if line.startswith("  ") else line)
+    highlight = "\n".join(quote_lines).strip()
+    note = "\n".join(note_lines).strip()
+    return highlight, note or None
+
+
+def combine_highlight_and_note(highlight: str, note: str | None) -> str:
+    """Joined text for prompts/checklists: highlight body plus optional margin note."""
+    highlight = highlight.strip()
+    if note and note.strip():
+        return f"{highlight}\n\n{note.strip()}" if highlight else note.strip()
+    return highlight
+
+
+def title_from_text(text: str) -> str:
+    """First non-empty line, truncated for checklist labels."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped if len(stripped) <= _TITLE_MAX else stripped[: _TITLE_MAX - 1] + "…"
+    return "(empty)"
 
 
 def append_highlights(
@@ -89,7 +199,7 @@ def append_highlights(
         raw = None
     # Normalised copy for marker detection only; never written back.
     seen = (
-        existing_marker_ids(raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
+        existing_marker_ids(normalize_newlines(raw.decode("utf-8")))
         if raw is not None
         else set()
     )
@@ -107,3 +217,67 @@ def append_highlights(
         with path.open("ab") as f:
             f.write((lead + body).encode("utf-8"))
     return [h.id for _, h in fresh]
+
+
+def normalize_newlines(text: str) -> str:
+    """CRLF/CR → LF for marker scans. One owner of book-file newline policy."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def has_summary(text: str) -> bool:
+    return bool(_SUMMARY_MARKER_RE.search(normalize_newlines(text)))
+
+
+def render_summary_section(body: str) -> str:
+    # Drop any marker lines the model (or a paste) may have echoed so we never emit two.
+    cleaned = "\n".join(
+        line for line in body.splitlines() if line.strip() != SUMMARY_MARKER
+    ).strip()
+    return f"{SUMMARY_HEADING}\n\n{cleaned}\n\n{SUMMARY_MARKER}\n"
+
+
+def upsert_summary(path: Path, book: Book, body: str, *, replace: bool) -> str:
+    """Write or replace the ## Summary section. Returns 'created' | 'replaced' | 'unchanged'.
+
+    Highlights stay append-only. Summary *replace* is the documented exception: the whole
+    file is rewritten as UTF-8 with LF so the old block can be swapped without corrupting
+    surrounding sections. Create-on-existing-file still appends bytes (CRLF prefix preserved).
+    """
+    section = render_summary_section(body)
+    raw = path.read_bytes() if path.exists() else None
+    if raw is not None and not raw.strip():
+        raw = None
+
+    if raw is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((render_new_file(book) + "\n" + section).encode("utf-8"))
+        return "created"
+
+    text = normalize_newlines(raw.decode("utf-8"))
+    if has_summary(text):
+        if not replace:
+            raise SummaryExistsError("summary already exists; pass replace=True to overwrite")
+        span = _find_summary_section_span(text)
+        if span is None:
+            # Marker present but not a well-formed ## Summary … marker block: treat as
+            # "exists" for the refuse path above; for replace, append would duplicate the
+            # marker, so rewrite by appending a clean section after stripping orphan markers.
+            text = _SUMMARY_MARKER_RE.sub("", text)
+            if not text.endswith("\n"):
+                text += "\n"
+            path.write_bytes((text + "\n" + section).encode("utf-8"))
+            return "replaced"
+        start, end = span
+        if text[start:end] == section:
+            return "unchanged"
+        rewritten = text[:start] + section + text[end:]
+        # Exception to append-only: replace must rewrite the whole file as UTF-8 LF.
+        path.write_bytes(rewritten.encode("utf-8"))
+        return "replaced"
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lead = "\n" if raw.endswith(b"\n") else "\n\n"
+    with path.open("ab") as f:
+        f.write((lead + section).encode("utf-8"))
+    return "created"
+

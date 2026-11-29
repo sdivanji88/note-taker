@@ -155,6 +155,13 @@
       "plan_task": null,
       "status": "pass",
       "evidence": "Commits dd92c00, 01c9b12. SSE onState, Discard reload, numbering, page message, 409/422 copy, Cmd+Enter guard, Settings 422 focus, silenced stderr. Client reports live / reconnecting / closed through onState; BatchList a failed delete reloads the list and keeps the error visible; BatchGrid numbers thumbnails among reviewable-set captures, skipping hidden pushed ones; ReviewEditor flags \"12a\" at once, keeps the text, and never sends it; 409 batch_pushing: paused text only, no alert, no button, no retry timer; ReviewEditorSafety ignores isComposing without touching the event; Settings flags each mapped field, focuses the first in form order, and counts them in the alert; frontend/tests/backend.test.ts silences process.stderr.write in the ring-buffer test."
+    },
+    {
+      "id": "optional-ai-summary",
+      "name": "Optional AI book summary (Settings + Summarize wizard)",
+      "plan_task": null,
+      "status": "pass",
+      "evidence": "Branch feat/ai-summary (ad3622a..df076de). Settings.summaries (enabled off by default + Ollama text model); SummaryService + summary_publish + summary_common; note pool repo∪approved batch; grounded prompt; local drafts under summaries/; ## Summary + <!-- nt:summary -->; push-sources-first / replace confirm under shared push_lock + check_repo. UI: Settings fields + Summarize wizard. Tests: test_summary_*.py, test_markdown_summary.py, Summarize.test.tsx — no live Ollama in default suite. Hard gates: test.sh 601 pytest + 263 vitest; integration.sh 241; architecture-review.sh PASS."
     }
   ]
 }

@@ -14,6 +14,8 @@ export interface Form {
   timeout_s: string
   expiry_days: string
   warn_days_before: string
+  summaries_enabled: boolean
+  summary_model: string
 }
 
 export type FieldName = keyof Form
@@ -30,7 +32,9 @@ export function toForm(s: Settings): Form {
     concurrency: String(s.extractor.concurrency),
     timeout_s: String(s.extractor.timeout_s),
     expiry_days: String(s.batches.expiry_days),
-    warn_days_before: String(s.batches.warn_days_before)
+    warn_days_before: String(s.batches.warn_days_before),
+    summaries_enabled: s.summaries.enabled,
+    summary_model: s.summaries.model
   }
 }
 
@@ -52,7 +56,8 @@ export function toSettings(f: Form, server: Settings): Settings {
       concurrency: Number(f.concurrency),
       timeout_s: Number(f.timeout_s)
     },
-    batches: { expiry_days: Number(f.expiry_days), warn_days_before: Number(f.warn_days_before) }
+    batches: { expiry_days: Number(f.expiry_days), warn_days_before: Number(f.warn_days_before) },
+    summaries: { enabled: f.summaries_enabled, model: f.summary_model.trim() }
   }
 }
 
@@ -70,13 +75,17 @@ export function validate(f: Form): Partial<Record<FieldName, string>> {
   if (!intIn(f.warn_days_before, 0, Infinity)) errors.warn_days_before = 'Warning days must be 0 or more'
   if (!intIn(f.concurrency, 1, 4)) errors.concurrency = 'Concurrency must be between 1 and 4'
   if (!intIn(f.timeout_s, 1, 3600)) errors.timeout_s = 'Timeout must be between 1 and 3600'
+  // Backend rejects enabled+blank model; mirror that so Save stays disabled instead of 422.
+  if (f.summaries_enabled && !f.summary_model.trim()) {
+    errors.summary_model = 'Summary model is required when summaries are enabled'
+  }
   return errors
 }
 
 // Visual order, used to focus the first invalid field.
 export const FIELD_ORDER: FieldName[] = [
   'remote_url', 'branch', 'local_path', 'books_dir', 'base_url', 'model',
-  'concurrency', 'timeout_s', 'expiry_days', 'warn_days_before'
+  'concurrency', 'timeout_s', 'expiry_days', 'warn_days_before', 'summary_model'
 ]
 
 // The backend reports rejected fields as dotted paths into Settings. Only inputs that
@@ -92,7 +101,8 @@ const SERVER_FIELD: Record<string, FieldName> = {
   'extractor.concurrency': 'concurrency',
   'extractor.timeout_s': 'timeout_s',
   'batches.expiry_days': 'expiry_days',
-  'batches.warn_days_before': 'warn_days_before'
+  'batches.warn_days_before': 'warn_days_before',
+  'summaries.model': 'summary_model'
 }
 
 // The backend sends one joined message for the whole request, not one per field, and
