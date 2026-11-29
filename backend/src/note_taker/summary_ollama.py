@@ -25,7 +25,14 @@ class OllamaTextClient:
         body = {
             "model": self.model,
             "stream": False,
-            "options": {"temperature": 0},
+            # Disable chain-of-thought so thinking models (qwen3.5, etc.) put
+            # the answer in message.content instead of burning the token budget
+            # on message.thinking and returning an empty summary.
+            "think": False,
+            # Default ctx is 4096; a book of notes can fill it and cut the
+            # summary mid-sentence (done_reason=length). 8192 matches the
+            # vision extractor and leaves room for a full completion.
+            "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [{"role": "user", "content": prompt}],
         }
         # Callers cannot kill a hung generate(); this client must give up first.
@@ -46,6 +53,17 @@ class OllamaTextClient:
         except (httpx.HTTPError, ValueError) as exc:
             raise SummaryModelError("Ollama request failed") from exc
 
+        # A cut-off draft looks polished until the last bullet ends mid-phrase;
+        # refuse it so the user regenerates instead of pushing a truncated summary.
+        if data.get("done_reason") == "length":
+            log.warning(
+                "Ollama summary truncated (done_reason=length) model=%s",
+                self.model,
+            )
+            raise SummaryModelError(
+                "the model ran out of room before finishing; try fewer notes or regenerate"
+            )
+
         try:
             content = data["message"]["content"]
         except (KeyError, TypeError) as exc:
@@ -53,4 +71,12 @@ class OllamaTextClient:
             raise SummaryModelError("Ollama returned an unexpected response") from exc
         if not isinstance(content, str):
             raise SummaryModelError("Ollama returned an unexpected response")
-        return content.strip()
+        text = content.strip()
+        if not text:
+            log.warning(
+                "empty Ollama summary content model=%s thinking_present=%s",
+                self.model,
+                bool((data.get("message") or {}).get("thinking")),
+            )
+            raise SummaryModelError("Ollama returned an empty summary")
+        return text
