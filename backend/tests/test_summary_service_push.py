@@ -125,6 +125,18 @@ def test_push_summary_only_when_all_repo(env):
     assert env.drafts.get("dune") is None
 
 
+def test_push_rejects_empty_draft_body(env):
+    from note_taker.summary_common import SummaryInvalidRequest
+
+    _seed_book(env.clone, env.remote)
+    _put_draft(env, note_ids=["01REPOA"], body="   \n")
+
+    with pytest.raises(SummaryInvalidRequest) as exc_info:
+        env.svc.push("dune")
+    assert "empty" in str(exc_info.value).lower()
+    assert env.drafts.get("dune") is not None
+
+
 def _add_approved_batch_note(env, *, slug: str = "dune", text: str = "Batch-only quote") -> tuple:
     env.books.create("Dune", "Frank Herbert", Kind.fiction)
     batch = env.store.create(slug)
