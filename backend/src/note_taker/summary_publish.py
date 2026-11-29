@@ -81,6 +81,8 @@ def publish_summary(
         draft = drafts.get(slug)
         if draft is None:
             raise SummaryDraftNotFound(f"no summary draft for {slug}")
+        if not draft.body.strip():
+            raise SummaryInvalidRequest("summary draft is empty; regenerate before pushing")
         notes = resolve_selected_notes(books, store, slug, draft.selected_note_ids)
         batch_notes = [n for n in notes if n.source == NoteSource.batch]
         _confirm_push_ready(slug, books, batch_notes, replace=replace, push_sources=push_sources)
