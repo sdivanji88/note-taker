@@ -185,7 +185,56 @@ class BatchSettings(BaseModel):
     warn_days_before: int = 7
 
 
+class SummarySettings(BaseModel):
+    enabled: bool = False
+    model: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _strip(cls, data):
+        # Pasted model tags often carry trailing spaces; treat whitespace-only as blank.
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if isinstance(data.get("model"), str):
+            data["model"] = data["model"].strip()
+        return data
+
+
+class SummaryDraft(BaseModel):
+    book_slug: str
+    selected_note_ids: list[str]
+    body: str
+    model: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class NoteSource(StrEnum):
+    repo = "repo"
+    batch = "batch"
+
+
+class SelectableNote(BaseModel):
+    id: str
+    book_slug: str
+    title: str
+    text: str
+    page: int | None = None
+    source: NoteSource
+    batch_id: str | None = None
+    capture_id: str | None = None
+
+
+class SummarizableBook(BaseModel):
+    slug: str
+    title: str
+    note_count: int
+    batch_note_count: int
+
+
 class Settings(BaseModel):
     notes_repo: NotesRepoSettings = Field(default_factory=NotesRepoSettings)
     extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
     batches: BatchSettings = Field(default_factory=BatchSettings)
+    summaries: SummarySettings = Field(default_factory=SummarySettings)

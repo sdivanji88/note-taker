@@ -21,9 +21,18 @@ flowchart LR
 
 ## Modules
 
-- **backend** (`backend/`) — FastAPI on 127.0.0.1:<random port>, token-guarded. Owns batch storage, extraction queue, markdown writer, git publishing, expiry janitor.
-- **frontend** (`frontend/`) — Electron main process (spawns/stops backend) + React renderer (batch list, batch grid, review editor, settings).
-- **External (local):** Ollama at `http://localhost:11434`, Tesseract binary, `git` CLI with the user's existing credentials.
+- **backend** (`backend/`) — FastAPI on 127.0.0.1:<random port>, token-guarded. Owns batch storage, extraction queue, markdown writer, git publishing, optional AI summaries, expiry janitor.
+- **frontend** (`frontend/`) — Electron main process (spawns/stops backend) + React renderer (batch list, batch grid, review editor, settings, Summarize wizard).
+- **External (local):** Ollama at `http://localhost:11434` (vision extractor + optional text summary model), Tesseract binary, `git` CLI with the user's existing credentials.
+
+### SummaryService (optional AI book summary)
+
+- **Responsibility:** Gate the feature, assemble a one-book note pool, generate/edit local drafts, and publish one summary section into `books/<slug>.md`.
+- **Interface:** `status` / `list_books` / `list_notes` / `generate` / `update_draft` / `regenerate` / `push`; HTTP under `/summaries/*`. Callers never see Ollama prompts, draft paths, or clone-guard details.
+- **Hidden:** Shared gate / note selection / title fallback (`summary_common`), note-pool merge (`summary_notes`), grounded prompt (`summary_prompt`), Ollama text client (`summary_ollama`), draft JSON under `summaries/<slug>.json` (`SummaryDraftStore`), publish path (`summary_publish`) sharing `check_repo` / `push_lock` / rollback with batch push; book-file newline normalization owned by `markdown_writer.normalize_newlines`.
+- **Why deep:** Push-sources-first, replace-confirm, dirty-clone parity, and grounding stay inside the backend so the wizard is a thin stepped UI.
+
+Settings: `Settings.summaries` (`enabled` default false, `model` Ollama text/chat tag). Repo section: fixed `## Summary` body terminated by `<!-- nt:summary -->` (at most one per book file; distinct from `<!-- nt:highlight=<id> -->`).
 
 For each module, document:
 - **Responsibility:** one-line statement of what it owns.
@@ -37,6 +46,7 @@ For each module, document:
 2. Queue worker (concurrency 1) checks extractor health → `extract(image)` (Ollama `/api/chat` with JSON-schema `format`, or Tesseract on yellow-masked regions) → capture `ready` (or `failed`); SSE `capture.status_changed` / `capture.extracted`
 3. ReviewEditor edits → `PATCH /captures/{id}` (autosave) → approve
 4. "Push all approved" → `POST /batches/{id}/push` → PushService: lock → dirty check → pull --rebase → MarkdownWriter appends sections with `nt:highlight` markers → one commit (`Note-Taker-Batch:` trailer) → push → captures `pushed` → delete batch folder if finished
+5. Optional Summarize wizard → note pool (repo sections ∪ approved batch captures) → `POST /summaries/books/{slug}/generate` (Ollama text) → local draft under `summaries/` → `POST .../push` under the same push lock: optional source highlights then `upsert_summary` (`<!-- nt:summary -->`) in one commit
 
 ## API conventions
 
@@ -47,7 +57,7 @@ For each module, document:
 
 ## Persistence model
 
-File-based, no database. Data dir `~/Library/Application Support/note-taker-frontend/` (Electron userData; override with `NOTE_TAKER_DATA_DIR`): `settings.json`, `pending_books.json`, `batches/<id>/batch.json` + `photos/` + `previews/`, `repo/` (default clone). `previews/<capture_id>-r<rotation>.jpg` is a disposable cache of the downscaled image route, owned by `BatchStore` (`preview_jpeg`/`drop_photo`): the rotation in the name makes a turn a cache miss, writing one preview removes that capture's other rotations, and the folder goes with the batch. Photos and previews are never committed to the notes repo. Reads tolerate damage: `SettingsStore.load` moves a corrupt `settings.json` to `settings.json.corrupt` and uses defaults, and `BatchStore.list()` skips a batch folder whose `batch.json` is corrupt or unreadable (and stray non-directories) rather than raising, so one bad file cannot stop startup, the batch list, extraction resume or the janitor. A skipped batch is hidden from the UI and never expires (see `docs/deferred-findings.md`).
+File-based, no database. Data dir `~/Library/Application Support/note-taker-frontend/` (Electron userData; override with `NOTE_TAKER_DATA_DIR`): `settings.json`, `pending_books.json`, `batches/<id>/batch.json` + `photos/` + `previews/`, `summaries/<slug>.json` (local AI summary drafts; deleted after a successful summary push), `repo/` (default clone). `previews/<capture_id>-r<rotation>.jpg` is a disposable cache of the downscaled image route, owned by `BatchStore` (`preview_jpeg`/`drop_photo`): the rotation in the name makes a turn a cache miss, writing one preview removes that capture's other rotations, and the folder goes with the batch. Photos and previews are never committed to the notes repo. Reads tolerate damage: `SettingsStore.load` moves a corrupt `settings.json` to `settings.json.corrupt` and uses defaults, and `BatchStore.list()` skips a batch folder whose `batch.json` is corrupt or unreadable (and stray non-directories) rather than raising, so one bad file cannot stop startup, the batch list, extraction resume or the janitor. A skipped batch is hidden from the UI and never expires (see `docs/deferred-findings.md`).
 Entities (spec §6, §12.1): Settings; Book (frontmatter of `books/<slug>.md`); PendingBook; Batch 1—n Capture; Capture 1—n Highlight. Page/chapter/captured_at/book live on Capture; text/note on Highlight. Capture states: pending → extracting → ready|failed → approved → pushed (| discarded). No migrations: models are versionless JSON in v1; add a `schema_version` field if the shape changes.
 
 ## External dependencies
