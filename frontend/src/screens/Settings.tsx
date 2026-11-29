@@ -78,7 +78,7 @@ export default function Settings({ onBack }: Props) {
 
   const errors = validate(form)
   const invalid = Object.keys(errors).length > 0
-  const dirty = FIELD_ORDER.concat('kind').some((k) => form[k] !== baseline[k])
+  const dirty = FIELD_ORDER.concat('kind', 'summaries_enabled').some((k) => form[k] !== baseline[k])
   // The masked URL (still unedited) carries the server's flag; an edited one is checked directly.
   const urlEdited = form.remote_url !== baseline.remote_url
   const showCredNotice = urlEdited ? urlHasCredentials(form.remote_url) : !!server.remote_url_has_credentials
@@ -87,6 +87,11 @@ export default function Settings({ onBack }: Props) {
     setForm({ ...form, [k]: e.target.value })
     setSaved(false)
     setServerErrors(({ [k]: _retired, ...rest }) => rest)
+  }
+
+  const setSummariesEnabled = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm({ ...form, summaries_enabled: e.target.checked })
+    setSaved(false)
   }
 
   async function save(e: React.FormEvent) {
@@ -142,7 +147,10 @@ export default function Settings({ onBack }: Props) {
     }
   }
 
-  function field(k: FieldName, label: string, opts: { type?: string; hint?: string } = {}) {
+  // Text/number inputs only — the summaries checkbox is rendered separately (boolean value).
+  type TextField = Exclude<FieldName, 'summaries_enabled' | 'kind'>
+
+  function field(k: TextField, label: string, opts: { type?: string; hint?: string } = {}) {
     // A client error describes the current text, so it outranks the server's older verdict.
     const err = errors[k] ?? serverErrors[k]
     const ids = [err && `${k}-err`, opts.hint && `${k}-hint`].filter(Boolean).join(' ') || undefined
@@ -228,6 +236,23 @@ export default function Settings({ onBack }: Props) {
           <legend>Batches</legend>
           {field('expiry_days', 'Expiry days', { type: 'number' })}
           {field('warn_days_before', 'Warning days before expiry', { type: 'number' })}
+        </fieldset>
+
+        <fieldset>
+          <legend>Summaries</legend>
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={form.summaries_enabled}
+                onChange={setSummariesEnabled}
+              />
+              {' '}Book summaries
+            </label>
+          </div>
+          {field('summary_model', 'Summary model', {
+            hint: 'Ollama text/chat model (separate from the vision extractor model).'
+          })}
         </fieldset>
 
         <div className="row">

@@ -18,7 +18,8 @@ describe('App routing', () => {
           concurrency: 1,
           timeout_s: 180
         },
-        batches: { expiry_days: 30, warn_days_before: 7 }
+        batches: { expiry_days: 30, warn_days_before: 7 },
+        summaries: { enabled: false, model: '' }
       })
     })
     renderWith(client, <App />)

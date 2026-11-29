@@ -3,12 +3,14 @@ import BatchGrid from './screens/BatchGrid'
 import BatchList from './screens/BatchList'
 import ReviewEditor from './screens/ReviewEditor'
 import Settings from './screens/Settings'
+import Summarize from './screens/Summarize'
 
 export type Route =
   | { screen: 'list' }
   | { screen: 'grid'; batchId: string }
   | { screen: 'review'; batchId: string; index: number }
   | { screen: 'settings' }
+  | { screen: 'summarize' }
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ screen: 'list' })
@@ -20,6 +22,7 @@ export default function App() {
         <BatchList
           onOpenBatch={(batchId) => setRoute({ screen: 'grid', batchId })}
           onSettings={() => setRoute({ screen: 'settings' })}
+          onSummarize={() => setRoute({ screen: 'summarize' })}
         />
       )
     case 'grid':
@@ -40,5 +43,7 @@ export default function App() {
       )
     case 'settings':
       return <Settings onBack={toList} />
+    case 'summarize':
+      return <Summarize onBack={toList} />
   }
 }

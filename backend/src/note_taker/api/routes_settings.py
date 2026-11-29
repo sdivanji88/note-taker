@@ -75,6 +75,11 @@ def _validate(s: Settings) -> list[tuple[str, str]]:
         problems.append(_problem("batches.expiry_days", "must be at least 1"))
     if s.batches.warn_days_before < 0:
         problems.append(_problem("batches.warn_days_before", "must not be negative"))
+
+    # Empty model is fine while summaries are off; enabling without a model would
+    # only fail later when SummaryService tries to call Ollama.
+    if s.summaries.enabled and not s.summaries.model.strip():
+        problems.append(_problem("summaries.model", "must be set when summaries are enabled"))
     return problems
 
 

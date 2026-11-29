@@ -146,10 +146,14 @@ def fake():
 def make_app(tmp_path, fake):
     clients: list[TestClient] = []
 
-    def _make(extractor=None, **cfg) -> TestClient:
+    def _make(extractor=None, text_client_factory=None, **cfg) -> TestClient:
         ex = extractor or fake
         config = AppConfig(data_dir=tmp_path / "data", token=TOKEN, **cfg)
-        app = create_app(config, extractor_provider=lambda kind: ex)
+        app = create_app(
+            config,
+            extractor_provider=lambda kind: ex,
+            text_client_factory=text_client_factory,
+        )
         client = TestClient(app)
         client.__enter__()
         clients.append(client)

@@ -172,16 +172,16 @@ EOF
     echo "$AUDIT" >> "$REPORT_FILE"
     echo '```' >> "$REPORT_FILE"
 
-    # First non-empty line decides pass/fail (agents sometimes prepend chatter).
-    FIRST=$(echo "$AUDIT" | sed '/./,$!d' | head -1)
-    if echo "$FIRST" | grep -qi "^FAIL"; then
+    # First PASS/FAIL line decides (agents may prepend reconnect chatter).
+    VERDICT=$(echo "$AUDIT" | grep -E -i -m1 '^(PASS|FAIL)\b' || true)
+    if echo "$AUDIT" | grep -q "AUDIT_ERROR"; then
       FAILED=1
-    elif echo "$AUDIT" | grep -q "AUDIT_ERROR"; then
+    elif echo "$VERDICT" | grep -qi "^FAIL"; then
       FAILED=1
-    elif ! echo "$FIRST" | grep -qi "^PASS"; then
+    elif ! echo "$VERDICT" | grep -qi "^PASS"; then
       # Ambiguous output is a fail: the gate must not soft-pass on chatter.
       echo "" >> "$REPORT_FILE"
-      echo "**FAIL:** LLM audit did not start with PASS or FAIL." >> "$REPORT_FILE"
+      echo "**FAIL:** LLM audit did not contain a PASS or FAIL verdict line." >> "$REPORT_FILE"
       FAILED=1
     fi
   fi
