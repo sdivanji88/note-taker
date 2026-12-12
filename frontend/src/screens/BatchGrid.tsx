@@ -60,6 +60,9 @@ interface KindPrompt {
   pdf: File
   title: string
   author: string | null
+  // PDFs after the first. A 422 does not return `rejected`, so these are remembered here
+  // and shown before the one-PDF retry.
+  extraNotices: string[]
 }
 
 function pushErrorMessage(e: unknown): string {
@@ -90,6 +93,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
   const [pushError, setPushError] = useState<string | null>(null)
   const [pushResult, setPushResult] = useState<PushResult | null>(null)
   const [kindPrompt, setKindPrompt] = useState<KindPrompt | null>(null)
+  const [kindError, setKindError] = useState<string | null>(null)
   const [kindChoice, setKindChoice] = useState<BookKind>('non-fiction')
   const pushingRef = useRef(false)
   const workingRef = useRef(false)
@@ -128,12 +132,16 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
     if (all.length === 0 || workingRef.current) return
     const files = all.filter(looksLikeUpload)
     const skippedLocal = all.filter((f) => !looksLikeUpload(f)).map((f) => `${f.name}: ${REJECTION_TEXT.unsupported}`)
-    setNotices(skippedLocal)
-    if (files.length === 0) return
+    const pdfs = files.filter(looksLikePdf)
     // The first PDF is the one a kind retry re-sends. Photos from this drop are not
     // included: the server stores them before it asks for a kind, so sending them again
-    // would only duplicate the upload.
-    const pdf = files.find(looksLikePdf) ?? null
+    // would only duplicate the upload. Later PDFs never come back in the 422 body.
+    const pdf = pdfs[0] ?? null
+    const extraNotices = pdfs.slice(1).map((f) => `${f.name}: ${REJECTION_TEXT.too_many_notebooks}`)
+    // A kind retry rebuilds this list from one PDF. Extra notebooks are added only once
+    // the server asks for a kind — until then it may still reject them itself.
+    if (!kind) setNotices(skippedLocal)
+    if (files.length === 0) return
     workingRef.current = true
     setWorking(true)
     try {
@@ -146,15 +154,24 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
       ]
       const skippedText = skippedNotice(result.skipped ?? 0, result.created.length)
       if (skippedText) notes.push(skippedText)
+      const held = kind ? kindPrompt?.extraNotices ?? [] : []
+      for (const line of held) {
+        if (!notes.includes(line)) notes.push(line)
+      }
       setNotices(notes)
       setActionError(null)
+      setKindError(null)
       setKindPrompt(null)
     } catch (e) {
       const title = e instanceof ApiError ? e.details?.title : undefined
       if (!kind && pdf && e instanceof ApiError && e.status === 422 && e.code === 'notebook_kind_required' && title?.trim()) {
-        setKindPrompt({ pdf, title: title.trim(), author: e.details?.author ?? null })
+        setNotices([...skippedLocal, ...extraNotices])
+        setKindPrompt({ pdf, title: title.trim(), author: e.details?.author ?? null, extraNotices })
         setKindChoice('non-fiction')
+        setKindError(null)
         setActionError(null)
+      } else if (kind) {
+        setKindError(errorMessage(e))
       } else {
         setActionError(errorMessage(e))
       }
@@ -172,6 +189,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
     const chosen = kindChoice
     workingRef.current = true
     setWorking(true)
+    setKindError(null)
     try {
       await api.createBook({
         title: pending.title,
@@ -179,7 +197,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
         kind: chosen
       })
     } catch (e) {
-      setActionError(errorMessage(e))
+      setKindError(errorMessage(e))
       workingRef.current = false
       setWorking(false)
       return
@@ -397,6 +415,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
                   if (e.key === 'Escape') {
                     e.stopPropagation()
                     setKindPrompt(null)
+                    setKindError(null)
                   }
                 }}
               >
@@ -406,6 +425,14 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
                   {kindPrompt.author ? ` by ${kindPrompt.author}` : ''} is not in your notes yet. Choose fiction or
                   non-fiction to import it.
                 </p>
+                {kindPrompt.extraNotices.length > 0 && (
+                  <ul>
+                    {kindPrompt.extraNotices.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+                {kindError && <p role="alert" className="error">{kindError}</p>}
                 <label>
                   Kind
                   <select value={kindChoice} onChange={(e) => setKindChoice(e.target.value as BookKind)}>
@@ -414,7 +441,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
                   </select>
                 </label>
                 <div className="row">
-                  <button type="button" onClick={() => setKindPrompt(null)}>Cancel</button>
+                  <button type="button" onClick={() => { setKindPrompt(null); setKindError(null) }}>Cancel</button>
                   <button type="button" onClick={() => void confirmKind()} disabled={working}>Import</button>
                 </div>
               </div>

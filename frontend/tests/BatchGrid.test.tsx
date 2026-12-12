@@ -287,6 +287,77 @@ describe('BatchGrid', () => {
     expect(client.uploadPhotos).toHaveBeenCalledTimes(1)
   })
 
+  it('lists every notebook after the first when a new book needs a kind', async () => {
+    const first = new File(['%PDF'], 'tidal-charts.pdf', { type: 'application/pdf' })
+    const second = new File(['%PDF'], 'other.pdf', { type: 'application/pdf' })
+    const third = new File(['%PDF'], 'extra.pdf', { type: 'application/pdf' })
+    const { client } = fakeClient({
+      uploadPhotos: vi.fn()
+        .mockRejectedValueOnce(
+          new ApiError(422, 'notebook_kind_required', 'choose a kind', [], { title: 'Tidal Charts', author: 'Lee Brook' })
+        )
+        .mockResolvedValue({ created: [], rejected: [], skipped: 0 }),
+      createBook: vi.fn().mockResolvedValue({
+        slug: 'tidal-charts', title: 'Tidal Charts', author: 'Lee Brook', kind: 'non-fiction', pending: true
+      })
+    })
+    grid(client)
+    await screen.findByLabelText(/photo files/i)
+    pickFiles([first, second, third])
+    const dialog = await screen.findByRole('dialog', { name: /new book/i })
+    expect(client.uploadPhotos).toHaveBeenCalledTimes(1)
+    expect(dialog).toHaveTextContent(/other\.pdf: only one Kindle notebook at a time/)
+    expect(dialog).toHaveTextContent(/extra\.pdf: only one Kindle notebook at a time/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(client.uploadPhotos).toHaveBeenCalledTimes(2))
+    expect(client.uploadPhotos).toHaveBeenLastCalledWith('b1', [first], 'non-fiction')
+    const notes = screen.getByRole('list', { name: /upload notes/i })
+    expect(notes).toHaveTextContent(/other\.pdf: only one Kindle notebook at a time/)
+    expect(notes).toHaveTextContent(/extra\.pdf: only one Kindle notebook at a time/)
+  })
+
+  it('shows a failed book create inside the kind dialog', async () => {
+    const pdf = new File(['%PDF'], 'tidal-charts.pdf', { type: 'application/pdf' })
+    const { client } = fakeClient({
+      uploadPhotos: vi.fn().mockRejectedValue(
+        new ApiError(422, 'notebook_kind_required', 'choose a kind', [], { title: 'Tidal Charts', author: null })
+      ),
+      createBook: vi.fn().mockRejectedValue(new ApiError(500, 'boom', 'could not save the book'))
+    })
+    grid(client)
+    await screen.findByLabelText(/photo files/i)
+    pickFiles([pdf])
+    const dialog = await screen.findByRole('dialog', { name: /new book/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not save the book')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(client.uploadPhotos).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog', { name: /new book/i })).toBeInTheDocument()
+  })
+
+  it('shows a failed notebook retry inside the kind dialog', async () => {
+    const pdf = new File(['%PDF'], 'tidal-charts.pdf', { type: 'application/pdf' })
+    const { client } = fakeClient({
+      uploadPhotos: vi.fn()
+        .mockRejectedValueOnce(
+          new ApiError(422, 'notebook_kind_required', 'choose a kind', [], { title: 'Tidal Charts', author: 'Lee Brook' })
+        )
+        .mockRejectedValueOnce(new ApiError(500, 'boom', 'import failed')),
+      createBook: vi.fn().mockResolvedValue({
+        slug: 'tidal-charts', title: 'Tidal Charts', author: 'Lee Brook', kind: 'non-fiction', pending: true
+      })
+    })
+    grid(client)
+    await screen.findByLabelText(/photo files/i)
+    pickFiles([pdf])
+    const dialog = await screen.findByRole('dialog', { name: /new book/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('import failed')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(client.uploadPhotos).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('dialog', { name: /new book/i })).toBeInTheDocument()
+  })
+
   it('shows how many notebook highlights were already in the book', async () => {
     const pdf = new File(['%PDF'], 'notes.pdf', { type: 'application/pdf' })
     const { client } = fakeClient({
