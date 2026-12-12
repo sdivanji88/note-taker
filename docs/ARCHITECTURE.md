@@ -4,7 +4,7 @@
 
 ## System overview
 
-Note Taker is a local macOS desktop app that turns highlights from books into a personal, git-backed knowledge base. The user photographs yellow-highlighted pages of physical books (or pastes Kindle highlight text), drops a batch of photos into an Electron app, reviews and edits drafts extracted by a configurable OCR (Tesseract) or local vision model (Ollama), and pushes approved highlights as markdown sections appended to one file per book (`books/<slug>.md`) in a GitHub repo they own, so they can recall a book's takeaways and apply them at work.
+Note Taker is a local macOS desktop app that turns highlights from books into a personal, git-backed knowledge base. The user photographs yellow-highlighted pages of physical books, pastes Kindle highlight text, or drops a Kindle notebook PDF into an Electron app, reviews and edits drafts extracted by a configurable OCR (Tesseract) or local vision model (Ollama), and pushes approved highlights as markdown sections appended to one file per book (`books/<slug>.md`) in a GitHub repo they own, so they can recall a book's takeaways and apply them at work.
 
 ## High-level diagram
 
@@ -21,9 +21,18 @@ flowchart LR
 
 ## Modules
 
-- **backend** (`backend/`) — FastAPI on 127.0.0.1:<random port>, token-guarded. Owns batch storage, extraction queue, markdown writer, git publishing, optional AI summaries, expiry janitor.
+- **backend** (`backend/`) — FastAPI on 127.0.0.1:<random port>, token-guarded. Owns batch storage, extraction queue, markdown writer, git publishing, Kindle notebook import, optional AI summaries, expiry janitor.
 - **frontend** (`frontend/`) — Electron main process (spawns/stops backend) + React renderer (batch list, batch grid, review editor, settings, Summarize wizard).
 - **External (local):** Ollama at `http://localhost:11434` (vision extractor + optional text summary model), Tesseract binary, `git` CLI with the user's existing credentials.
+
+### Kindle notebook import
+
+- **Responsibility:** Turn one book's Kindle notebook PDF into ready `source: kindle` review captures (one per section, one per standalone note).
+- **Interface:** `import_notebook_pdf(pdf_bytes, batch_id, store, books, kind) -> NotebookImportResult`. `NotebookKindRequired` when the title is new and `kind` is missing. `NotebookParseError` when the bytes are not a notebook. HTTP stays on `POST /batches/{id}/captures` (multipart): photos still enqueue; at most one PDF; response adds `skipped`.
+- **Hidden:** `pypdf` text extraction (`kindle_notebook_pdf`), plain-text parse into sections/notes (`kindle_notebook`), book bootstrap from the PDF header, and dedupe of normalized quote/note bodies against `books/<slug>.md` (`kindle_notebook_import`).
+- **Why deep:** Header parsing, roman/arabic `page_label`, note-card shape (`notebook_note`), and re-import skip stay out of the route and the drop zone. Every imported capture sets `notebook_import` so the grid and review panel do not infer a notebook card from `page_label`. Push still writes one `##` per quote; note cards render `**Note:**` then the quoted body. The writer’s parsed sections say whether a block is a note card, which is what dedupe uses.
+
+Single-paste **Add Kindle highlight** is unchanged. My Clippings.txt is not this path.
 
 ### SummaryService (optional AI book summary)
 
@@ -43,10 +52,11 @@ For each module, document:
 ## Data flow
 
 1. User drops photos in BatchGrid → `POST /batches/{id}/captures` (multipart) → BatchStore writes `photos/<capture_id>.<ext>`, capture `pending` → ExtractionQueue.enqueue
-2. Queue worker (concurrency 1) checks extractor health → `extract(image)` (Ollama `/api/chat` with JSON-schema `format`, or Tesseract on yellow-masked regions) → capture `ready` (or `failed`); SSE `capture.status_changed` / `capture.extracted`
-3. ReviewEditor edits → `PATCH /captures/{id}` (autosave) → approve
-4. "Push all approved" → `POST /batches/{id}/push` → PushService: lock → dirty check → pull --rebase → MarkdownWriter appends sections with `nt:highlight` markers → one commit (`Note-Taker-Batch:` trailer) → push → captures `pushed` → delete batch folder if finished
-5. Optional Summarize wizard → note pool (repo sections ∪ approved batch captures) → `POST /summaries/books/{slug}/generate` (Ollama text) → local draft under `summaries/` → `POST .../push` under the same push lock: optional source highlights then `upsert_summary` (`<!-- nt:summary -->`) in one commit
+2. Same drop accepts one Kindle notebook PDF (`.pdf` or `application/pdf`). The route holds it until the body ends, then `import_notebook_pdf` runs synchronously: extract text, parse, create the book when `kind` is supplied (else `422 notebook_kind_required` and zero captures), skip quotes already in the book file, `add_kindle` captures at `ready` (no extraction queue). A second PDF is `too_many_notebooks`; unparseable bytes are `unsupported_notebook`.
+3. Queue worker (concurrency 1) checks extractor health → `extract(image)` (Ollama `/api/chat` with JSON-schema `format`, or Tesseract on yellow-masked regions) → capture `ready` (or `failed`); SSE `capture.status_changed` / `capture.extracted`
+4. ReviewEditor edits → `PATCH /captures/{id}` (autosave) → approve. Notebook section cards review as one capture (chapter = section title); each quote still becomes its own `##` on push. Headings use `Highlight.page_label` when set (`p.xiii` or `p.12`).
+5. "Push all approved" → `POST /batches/{id}/push` → PushService: lock → dirty check → pull --rebase → MarkdownWriter appends sections with `nt:highlight` markers → one commit (`Note-Taker-Batch:` trailer) → push → captures `pushed` → delete batch folder if finished
+6. Optional Summarize wizard → note pool (repo sections ∪ approved batch captures) → `POST /summaries/books/{slug}/generate` (Ollama text) → local draft under `summaries/` → `POST .../push` under the same push lock: optional source highlights then `upsert_summary` (`<!-- nt:summary -->`) in one commit
 
 ## API conventions
 
@@ -58,11 +68,11 @@ For each module, document:
 ## Persistence model
 
 File-based, no database. Data dir `~/Library/Application Support/note-taker-frontend/` (Electron userData; override with `NOTE_TAKER_DATA_DIR`): `settings.json`, `pending_books.json`, `batches/<id>/batch.json` + `photos/` + `previews/`, `summaries/<slug>.json` (local AI summary drafts; deleted after a successful summary push), `repo/` (default clone). `previews/<capture_id>-r<rotation>.jpg` is a disposable cache of the downscaled image route, owned by `BatchStore` (`preview_jpeg`/`drop_photo`): the rotation in the name makes a turn a cache miss, writing one preview removes that capture's other rotations, and the folder goes with the batch. Photos and previews are never committed to the notes repo. Reads tolerate damage: `SettingsStore.load` moves a corrupt `settings.json` to `settings.json.corrupt` and uses defaults, and `BatchStore.list()` skips a batch folder whose `batch.json` is corrupt or unreadable (and stray non-directories) rather than raising, so one bad file cannot stop startup, the batch list, extraction resume or the janitor. A skipped batch is hidden from the UI and never expires (see `docs/deferred-findings.md`).
-Entities (spec §6, §12.1): Settings; Book (frontmatter of `books/<slug>.md`); PendingBook; Batch 1—n Capture; Capture 1—n Highlight. Page/chapter/captured_at/book live on Capture; text/note on Highlight. Capture states: pending → extracting → ready|failed → approved → pushed (| discarded). No migrations: models are versionless JSON in v1; add a `schema_version` field if the shape changes.
+Entities (spec §6, §12.1): Settings; Book (frontmatter of `books/<slug>.md`); PendingBook; Batch 1—n Capture; Capture 1—n Highlight. Page/chapter/captured_at/book live on Capture; text/note on Highlight. A notebook highlight also carries `page_label` (roman or arabic); a standalone note capture sets `notebook_note`. Capture states: pending → extracting → ready|failed → approved → pushed (| discarded). Notebook imports start at `ready`. No migrations: models are versionless JSON in v1; add a `schema_version` field if the shape changes.
 
 ## External dependencies
 
-- Backend: fastapi, uvicorn, pydantic, httpx, pillow, opencv-python-headless, pytesseract, pyyaml, python-ulid, sse-starlette; dev: pytest, respx, freezegun
+- Backend: fastapi, uvicorn, pydantic, httpx, pillow, opencv-python-headless, pytesseract, pyyaml, python-ulid, sse-starlette, pypdf (Kindle notebook text extraction; removing it drops PDF import and leaves paste + photos); dev: pytest, respx, freezegun
 - Frontend: electron, electron-vite, react, typescript; dev: vitest, @testing-library/react, @playwright/test
 - System: Ollama, Tesseract, git, uv, Node 20+
 

@@ -28,12 +28,47 @@ describe('ReviewEditor rendering', () => {
   })
 
   it('Kindle captures show a panel instead of a photo', async () => {
-    const s = setup([capture('k1', 'ready', { source: 'kindle', image_file: null, highlights: [hl('h1', 'x')] })])
+    const s = setup([
+      capture('k1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        highlights: [{ id: 'h1', text: 'x', note: null, page_label: 'xiii' }]
+      })
+    ])
     s.start()
     await settle()
     expect(screen.getByText('Kindle highlight')).toBeInTheDocument()
     expect(screen.queryByRole('img')).toBeNull()
     expect(screen.queryByRole('button', { name: /rotate/i })).toBeNull()
+  })
+
+  it('names a notebook section and a note on the Kindle panel', async () => {
+    const section = setup([
+      capture('s1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        chapter: 'Introduction',
+        notebook_import: true,
+        highlights: [{ id: 'h1', text: 'A quote', note: null, page_label: 'xiii' }]
+      })
+    ])
+    const sectionView = section.start()
+    await settle()
+    expect(screen.getByText('Kindle notebook · Introduction')).toBeInTheDocument()
+    expect(screen.queryByText('Kindle highlight')).toBeNull()
+    sectionView.unmount()
+
+    const note = setup([
+      capture('n1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        notebook_note: true,
+        highlights: [{ id: 'h2', text: 'Curve fitting', note: null, page_label: '14' }]
+      })
+    ])
+    note.start()
+    await settle()
+    expect(screen.getByText('Kindle notebook · Note')).toBeInTheDocument()
   })
 
   it('renders hostile text literally', async () => {

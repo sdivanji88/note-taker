@@ -20,6 +20,8 @@ export interface Highlight {
   id: string
   text: string
   note: string | null
+  // Notebook PDFs use a string (arabic or roman). Photos and pasted highlights leave it unset.
+  page_label?: string | null
 }
 
 export interface Capture {
@@ -35,6 +37,10 @@ export interface Capture {
   status: CaptureStatus
   error: string | null
   extractor_used: string | null
+  // True for a standalone Kindle notebook note card. Absent on photos and pasted highlights.
+  notebook_note?: boolean
+  // True for a capture created from a notebook PDF (section or note). Page labels are headings, not this flag.
+  notebook_import?: boolean
   highlights: Highlight[]
 }
 
@@ -175,12 +181,20 @@ export interface PushResult {
 
 export interface UploadRejection {
   filename: string
-  reason: 'too_large' | 'too_many_files' | 'unsupported_type' | 'duplicate'
+  reason:
+    | 'too_large'
+    | 'too_many_files'
+    | 'unsupported_type'
+    | 'duplicate'
+    | 'too_many_notebooks'
+    | 'unsupported_notebook'
 }
 
 export interface UploadResult {
   created: Capture[]
   rejected: UploadRejection[]
+  // Highlights already in the book file. Omitted by older responses; treat as zero.
+  skipped?: number
 }
 
 export interface HighlightInput {
@@ -231,13 +245,22 @@ export class ApiError extends Error {
   readonly code: string
   // Dotted request paths a 422 rejected (e.g. "notes_repo.branch"); [] for every other error.
   readonly fields: string[]
+  // Structured payload for the same error (e.g. notebook title/author). Null when the body has none.
+  readonly details: Record<string, string | null> | null
 
   // status 0 means the request never got an HTTP response (backend down).
-  constructor(status: number, code: string, message: string, fields: string[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: string[] = [],
+    details: Record<string, string | null> | null = null
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
+    this.details = details
   }
 }

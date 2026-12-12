@@ -222,3 +222,29 @@
 - `scripts/architecture-review.sh` exit 0: PASS via `agent`.
 
 **Next session**: PR for `feat/ai-summary`; optional live summary smoke.
+
+### Session 8 -- 2026-12-12 (Kindle notebook PDF import)
+
+**Duration**: Task 8 docs and gates (Tasks 1–7 already committed on the branch)
+**Goal**: Finish Kindle notebook PDF import: architecture doc, feature list, hard gates, handoff.
+
+**What was done**:
+- Confirmed `docs/PRODUCT.md` already has notebook PDF in scope and My Clippings.txt as the next feature.
+- Documented the importer in `docs/ARCHITECTURE.md` (module, data-flow step, `pypdf`, `notebook_import`).
+- Hard gates: first architecture pass failed (BatchGrid test file over 500 lines; duplicated `page_label` card typing; importer re-parsed note-card markdown). Fixed in `40f6230`. Re-run: pytest 634 (3 deselected), vitest 274, integration 249, architecture-review PASS.
+- `feature_list.json` entry `kindle-notebook-import` set to `pass` with that evidence.
+
+**Decisions**:
+- `notebook_import` is the explicit card type. `page_label` stays a heading only.
+- Note-card identity lives on `parse_highlight_sections`, which dedupe calls.
+
+**Issues**:
+- Personal notebook PDF was not smoke-tested in the app window. Default tests use the synthetic fixture.
+- `docs/superpowers/specs/2026-11-28-ai-summary-design.md` was already dirty and was left unstaged.
+
+**Benchmark Results**:
+- `scripts/test.sh` exit 0: pytest 634 passed, 3 deselected; vitest 274.
+- `scripts/integration.sh` exit 0: 249 passed.
+- `scripts/architecture-review.sh` exit 0: PASS via `agent` after `40f6230` (exit 1 before that commit).
+
+**Next session**: PR for `feat/kindle-notebook-import`. Next feature is My Clippings.txt.
