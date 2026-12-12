@@ -118,12 +118,20 @@ def _highlights(incoming: list[HighlightIn], existing: list[Highlight]) -> list[
     # known id is kept across edits, and an id we didn't mint is never accepted. An id
     # may be kept only once per payload: a repeat would be skipped forever by the marker
     # check (its text never written), so repeats get a fresh id instead.
-    available = {h.id for h in existing}
+    # page_label is not on the edit payload. A kept id is the same highlight, so the
+    # Kindle page label has to be copied from the stored row or a text edit drops it.
+    available = {h.id: h for h in existing}
     result = []
     for h in incoming:
-        keep = h.id in available
-        available.discard(h.id)
-        result.append(Highlight(text=h.text, note=h.note, **({"id": h.id} if keep else {})))
+        kept = available.pop(h.id, None) if h.id is not None else None
+        result.append(
+            Highlight(
+                text=h.text,
+                note=h.note,
+                page_label=kept.page_label if kept is not None else None,
+                **({"id": h.id} if kept is not None else {}),
+            )
+        )
     return result
 
 
