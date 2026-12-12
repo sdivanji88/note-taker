@@ -16,12 +16,18 @@ GOLDEN = Path(__file__).parent / "golden" / "permutation-city.md"
 BOOK = Book(slug="permutation-city", title="Permutation City", author="Greg Egan", kind=Kind.fiction)
 
 
-def cap(page=None, chapter=None, source=Source.photo, at=None):
-    return Capture(source=source, page=page, chapter=chapter, captured_at=at or dt(2026, 11, 8, 21, 14))
+def cap(page=None, chapter=None, source=Source.photo, at=None, notebook_note=False):
+    return Capture(
+        source=source,
+        page=page,
+        chapter=chapter,
+        captured_at=at or dt(2026, 11, 8, 21, 14),
+        notebook_note=notebook_note,
+    )
 
 
-def hl(text="x", note=None, id="H1"):
-    return Highlight(id=id, text=text, note=note)
+def hl(text="x", note=None, id="H1", page_label=None):
+    return Highlight(id=id, text=text, note=note, page_label=page_label)
 
 
 def golden_items():
@@ -36,6 +42,18 @@ def golden_items():
         ),
     )
     return [later, earlier]
+
+
+def test_heading_uses_highlight_page_label_including_roman():
+    out = render_section(cap(), hl(page_label="xiii"), UTC)
+    assert out.startswith("## p.xiii · 2026-11-08 21:14\n")
+
+
+def test_notebook_note_renders_note_label_then_quoted_body():
+    out = render_section(cap(source=Source.kindle, notebook_note=True), hl(text="Curve fitting"), UTC)
+    assert "**Note:**\n\n> Curve fitting" in out
+    assert "*Source: Kindle*" in out
+    assert not out.lstrip().startswith(">")
 
 
 def test_heading_variants():
