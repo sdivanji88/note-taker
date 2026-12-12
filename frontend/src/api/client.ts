@@ -7,6 +7,7 @@ import {
   type Book,
   type Capture,
   type CapturePatch,
+  type BookKind,
   type ExtractorKind,
   type Health,
   type KindleInput,
@@ -38,21 +39,32 @@ export type ApiClient = ReturnType<typeof createClient>
 export function createClient(cfg: BackendConfig) {
   const { baseUrl, token } = cfg
 
+  function readDetails(raw: unknown): Record<string, string | null> | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const details: Record<string, string | null> = {}
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof value === 'string' || value === null) details[key] = value
+    }
+    return Object.keys(details).length > 0 ? details : null
+  }
+
   async function parseError(res: Response): Promise<ApiError> {
     let code = 'http_error'
     let message = res.statusText || `HTTP ${res.status}`
     let fields: string[] = []
+    let details: Record<string, string | null> | null = null
     try {
       const body = await res.json()
       if (typeof body?.error?.code === 'string') code = body.error.code
       if (typeof body?.error?.message === 'string') message = body.error.message
       const f = body?.error?.fields
       if (Array.isArray(f)) fields = f.filter((x): x is string => typeof x === 'string')
+      details = readDetails(body?.error?.details)
     } catch {
       // Not the standard error body (proxy page, empty reply): keep the fallback.
     }
     // The backend redacts its own messages; this is a second line of defence.
-    return new ApiError(res.status, code, message.split(token).join('[redacted]'), fields)
+    return new ApiError(res.status, code, message.split(token).join('[redacted]'), fields, details)
   }
 
   async function request<T>(
@@ -108,9 +120,12 @@ export function createClient(cfg: BackendConfig) {
     deleteBatch: (batchId: string, opts: { onlyIfEmpty?: boolean } = {}) =>
       request<void>('DELETE', `/batches/${enc(batchId)}${opts.onlyIfEmpty ? '?only_if_empty=true' : ''}`),
 
-    uploadPhotos: (batchId: string, files: File[]) => {
+    // `kind` is sent only for a Kindle notebook retry after the server asked which
+    // fiction / non-fiction book to create. Photos omit it.
+    uploadPhotos: (batchId: string, files: File[], kind?: BookKind) => {
       const form = new FormData()
       for (const f of files) form.append('files', f, f.name)
+      if (kind) form.append('kind', kind)
       return request<UploadResult>('POST', `/batches/${enc(batchId)}/captures`, { form })
     },
     addKindle: (batchId: string, body: KindleInput) =>

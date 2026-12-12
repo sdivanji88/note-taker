@@ -51,8 +51,23 @@ describe('createClient', () => {
     expect(url.searchParams.get('token')).toBe('sekrit-token')
   })
 
-  it('uploadPhotos posts multipart with files field', async () => {
-    fetchMock.mockResolvedValue(reply(200, { created: [], rejected: [] }))
+  it('exposes notebook_kind_required details on ApiError', async () => {
+    fetchMock.mockResolvedValue(
+      reply(422, {
+        error: {
+          code: 'notebook_kind_required',
+          message: "choose fiction or non-fiction to import 'Deep Work'",
+          details: { title: 'Deep Work', author: 'Cal Newport' }
+        }
+      })
+    )
+    const err = await createClient(cfg).uploadPhotos('b1', [new File(['%PDF'], 'n.pdf', { type: 'application/pdf' })]).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.details).toEqual({ title: 'Deep Work', author: 'Cal Newport' })
+  })
+
+  it('uploadPhotos posts multipart with files and an optional kind field', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(reply(200, { created: [], rejected: [] })))
     const a = new File(['a'], 'a.jpg', { type: 'image/jpeg' })
     const b = new File(['b'], 'b.jpg', { type: 'image/jpeg' })
     await createClient(cfg).uploadPhotos('b1', [a, b])
@@ -64,8 +79,15 @@ describe('createClient', () => {
       'a.jpg',
       'b.jpg'
     ])
+    expect((init.body as FormData).get('kind')).toBeNull()
     // fetch must set the multipart boundary itself.
     expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+
+    const pdf = new File(['%PDF'], 'n.pdf', { type: 'application/pdf' })
+    await createClient(cfg).uploadPhotos('b1', [pdf], 'non-fiction')
+    const retry = fetchMock.mock.calls[1][1].body as FormData
+    expect(retry.getAll('files').map((f) => (f as File).name)).toEqual(['n.pdf'])
+    expect(retry.get('kind')).toBe('non-fiction')
   })
 
   it('turns a network failure into ApiError status 0', async () => {

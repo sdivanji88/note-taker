@@ -95,10 +95,33 @@ def test_patch_keeps_known_highlight_ids_and_mints_new_ones(client):
     )
     assert r.status_code == 200
     hs = r.json()["highlights"]
-    assert hs[0] == {"id": hid, "text": "one, fixed", "note": "mine"}
+    assert hs[0] == {"id": hid, "text": "one, fixed", "note": "mine", "page_label": None}
     # Ids end up in markdown markers, so only ids we minted are ever kept.
     assert hs[1]["id"] != "x --> <script>" and hs[1]["text"] == "two"
     assert len({h["id"] for h in hs}) == 3
+
+
+def test_patch_keeps_page_label_when_text_is_edited(client):
+    b = new_batch(client)
+    c = kindle(client, b, texts=("Work deeply every day.",))
+    hid = c["highlights"][0]["id"]
+
+    def stamp(batch):
+        for capture in batch.captures:
+            if capture.id == c["id"]:
+                capture.highlights[0].page_label = "xiii"
+
+    client.app.state.services.store.modify(b, stamp, touch=False)
+
+    r = client.patch(
+        f"/captures/{c['id']}",
+        headers=H,
+        json={"highlights": [{"id": hid, "text": "Work deeply, edited.", "note": "mine"}]},
+    )
+    assert r.status_code == 200
+    assert r.json()["highlights"] == [
+        {"id": hid, "text": "Work deeply, edited.", "note": "mine", "page_label": "xiii"}
+    ]
 
 
 def test_patch_duplicate_ids_mint_fresh_ids_for_repeats(client):

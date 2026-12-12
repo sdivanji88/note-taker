@@ -1,4 +1,5 @@
 import type { Capture, CaptureStatus } from '../api/types'
+import { kindleCardKind } from './kindleCard'
 
 const BADGE: Record<CaptureStatus, string> = {
   pending: '…',
@@ -24,10 +25,19 @@ interface Props {
   onOpen: () => void
 }
 
+const KIND_NAME = {
+  photo: 'Photo',
+  notebook: 'Kindle notebook',
+  note: 'Kindle note',
+  kindle: 'Kindle highlight'
+} as const
+
 export default function Thumb({ capture, imageUrl, position, selected, disabled, onToggle, onOpen }: Props) {
   const reviewable = REVIEWABLE.includes(capture.status)
+  const kind = kindleCardKind(capture)
   const label = [
-    (capture.source === 'kindle' ? 'Kindle highlight' : 'Photo') + (position === null ? ' (discarded)' : ''),
+    KIND_NAME[kind] + (position === null ? ' (discarded)' : ''),
+    kind === 'notebook' && capture.chapter ? capture.chapter : null,
     position === null ? null : String(position),
     capture.page != null ? `page ${capture.page}` : null,
     capture.book_slug

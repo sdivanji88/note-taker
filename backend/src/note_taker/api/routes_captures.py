@@ -6,15 +6,22 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from starlette.concurrency import run_in_threadpool
 
 from note_taker.api.deps import ApiError, Services, Svc, ensure_not_pushing
-from note_taker.api.uploads import UploadedFile, stream_files
+from note_taker.api.uploads import UploadedFile, stream_upload
 from note_taker.batch_store import BatchNotFound, DuplicatePhoto, UnsupportedImage
 from note_taker.books import BookNotFound
+from note_taker.kindle_notebook import NotebookParseError
+from note_taker.kindle_notebook_import import (
+    NotebookImportResult,
+    NotebookKindRequired,
+    import_notebook_pdf,
+)
 from note_taker.models import (
     Batch,
     Capture,
     CaptureStatus,
     ExtractorKind,
     Highlight,
+    Kind,
     Source,
 )
 
@@ -111,12 +118,20 @@ def _highlights(incoming: list[HighlightIn], existing: list[Highlight]) -> list[
     # known id is kept across edits, and an id we didn't mint is never accepted. An id
     # may be kept only once per payload: a repeat would be skipped forever by the marker
     # check (its text never written), so repeats get a fresh id instead.
-    available = {h.id for h in existing}
+    # page_label is not on the edit payload. A kept id is the same highlight, so the
+    # Kindle page label has to be copied from the stored row or a text edit drops it.
+    available = {h.id: h for h in existing}
     result = []
     for h in incoming:
-        keep = h.id in available
-        available.discard(h.id)
-        result.append(Highlight(text=h.text, note=h.note, **({"id": h.id} if keep else {})))
+        kept = available.pop(h.id, None) if h.id is not None else None
+        result.append(
+            Highlight(
+                text=h.text,
+                note=h.note,
+                page_label=kept.page_label if kept is not None else None,
+                **({"id": h.id} if kept is not None else {}),
+            )
+        )
     return result
 
 
@@ -145,7 +160,7 @@ async def add_captures(batch_id: str, request: Request, svc: Svc) -> dict:
     # async only to read the body; every store/queue call runs in the threadpool.
     await run_in_threadpool(svc.store.get, batch_id)
     if request.headers.get("content-type", "").startswith("multipart/form-data"):
-        return await _add_photos(batch_id, request, svc)
+        return await _add_uploads(batch_id, request, svc)
     try:
         body = KindleIn.model_validate_json(await request.body())
     except ValidationError as exc:
@@ -169,7 +184,7 @@ def _add_kindle(batch_id: str, body: KindleIn, svc: Services) -> dict:
     return _view(capture)
 
 
-async def _add_photos(batch_id: str, request: Request, svc: Services) -> dict:
+async def _add_uploads(batch_id: str, request: Request, svc: Services) -> dict:
     config = request.app.state.config
     declared = request.headers.get("content-length")
     # Refuse an obviously oversized body before reading any of it.
@@ -180,15 +195,93 @@ async def _add_photos(batch_id: str, request: Request, svc: Services) -> dict:
     created: list[dict] = []
     rejected: list[dict] = []
     seen = 0
-    async for upload in stream_files(request, config.max_upload_bytes):
+    # Photos are stored as they arrive. The PDF is held until the body ends because
+    # `kind` may be a later part, and a missing kind must not create captures.
+    notebook: UploadedFile | None = None
+    session = stream_upload(request, config.max_upload_bytes)
+    async for upload in session:
         seen += 1
         if seen > config.max_upload_files:
             rejected.append({"filename": upload.filename, "reason": "too_many_files"})
             continue
+        if _is_notebook(upload):
+            if notebook is not None:
+                rejected.append({"filename": upload.filename, "reason": "too_many_notebooks"})
+                continue
+            notebook = upload
+            if upload.too_large:
+                rejected.append({"filename": upload.filename, "reason": "too_large"})
+            continue
         result = await run_in_threadpool(_store_photo, batch_id, upload, svc)
         (created if "id" in result else rejected).append(result)
-    log.info("photos uploaded batch=%s created=%d rejected=%d", batch_id, len(created), len(rejected))
-    return {"created": created, "rejected": rejected}
+    skipped = await _import_notebook(batch_id, notebook, session.fields, svc, created, rejected)
+    log.info(
+        "uploads batch=%s created=%d rejected=%d skipped=%d",
+        batch_id,
+        len(created),
+        len(rejected),
+        skipped,
+    )
+    return {"created": created, "rejected": rejected, "skipped": skipped}
+
+
+def _is_notebook(upload: UploadedFile) -> bool:
+    # Either signal is enough: a renamed export may lack the type, a typed part may
+    # lack the suffix. The importer, not this check, decides the bytes are a notebook.
+    if upload.filename.lower().endswith(".pdf"):
+        return True
+    return upload.content_type == "application/pdf"
+
+
+def _kind_from_fields(fields: dict[str, str]) -> Kind | None:
+    raw = fields.get("kind", "").strip()
+    if not raw:
+        return None
+    try:
+        return Kind(raw)
+    except ValueError:
+        # A typo is the same as omitting kind: an existing book ignores it, a new
+        # book asks again. It must not become a 500 from the enum constructor.
+        log.info("ignoring unrecognized notebook kind")
+        return None
+
+
+async def _import_notebook(
+    batch_id: str,
+    notebook: UploadedFile | None,
+    fields: dict[str, str],
+    svc: Services,
+    created: list[dict],
+    rejected: list[dict],
+) -> int:
+    if notebook is None or notebook.too_large:
+        return 0
+    pdf_bytes = notebook.data
+    filename = notebook.filename
+
+    def run() -> NotebookImportResult:
+        return import_notebook_pdf(
+            pdf_bytes=pdf_bytes,
+            batch_id=batch_id,
+            store=svc.store,
+            books=svc.books,
+            kind=_kind_from_fields(fields),
+        )
+
+    try:
+        imported = await run_in_threadpool(run)
+    except NotebookKindRequired as exc:
+        raise ApiError(
+            422,
+            "notebook_kind_required",
+            f"choose fiction or non-fiction to import {exc.title!r}",
+            details={"title": exc.title, "author": exc.author},
+        ) from None
+    except NotebookParseError:
+        rejected.append({"filename": filename, "reason": "unsupported_notebook"})
+        return 0
+    created.extend(_view(capture) for capture in imported.created)
+    return imported.skipped
 
 
 def _store_photo(batch_id: str, upload: UploadedFile, svc: Services) -> dict:
