@@ -46,6 +46,7 @@ class Highlight(BaseModel):
     id: str = Field(default_factory=_new_id)
     text: str
     note: str | None = None
+    page_label: str | None = None
 
 
 class Capture(BaseModel):
@@ -62,6 +63,7 @@ class Capture(BaseModel):
     status: CaptureStatus = CaptureStatus.pending
     error: str | None = None
     extractor_used: str | None = None
+    notebook_note: bool = False
     highlights: list[Highlight] = Field(default_factory=list)
 
     @field_validator("rotation")

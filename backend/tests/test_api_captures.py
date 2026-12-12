@@ -95,7 +95,7 @@ def test_patch_keeps_known_highlight_ids_and_mints_new_ones(client):
     )
     assert r.status_code == 200
     hs = r.json()["highlights"]
-    assert hs[0] == {"id": hid, "text": "one, fixed", "note": "mine"}
+    assert hs[0] == {"id": hid, "text": "one, fixed", "note": "mine", "page_label": None}
     # Ids end up in markdown markers, so only ids we minted are ever kept.
     assert hs[1]["id"] != "x --> <script>" and hs[1]["text"] == "two"
     assert len({h["id"] for h in hs}) == 3

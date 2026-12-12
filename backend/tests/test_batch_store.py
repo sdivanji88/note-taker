@@ -113,6 +113,23 @@ def test_remove_capture_deletes_photo(data_paths, make_image):
     assert store.get(batch.id).captures == []
 
 
+def test_highlight_page_label_and_notebook_note_round_trip(data_paths):
+    store = BatchStore(data_paths)
+    batch = store.create(None)
+    store.add_kindle(
+        batch.id,
+        [Highlight(text="q", page_label="xiii")],
+        "book-a",
+        None,
+        "Ch 1",
+        None,
+        notebook_note=True,
+    )
+    capture = store.get(batch.id).captures[0]
+    assert capture.highlights[0].page_label == "xiii"
+    assert capture.notebook_note is True
+
+
 def test_add_kindle_is_ready_and_update_capture_persists(data_paths):
     store = BatchStore(data_paths)
     batch = store.create(None)

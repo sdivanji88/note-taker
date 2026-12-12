@@ -166,6 +166,7 @@ class BatchStore:
         page: int | None,
         chapter: str | None,
         captured_at: datetime | None,
+        notebook_note: bool = False,
     ) -> Capture:
         with _LOCK:
             batch = self.get(batch_id)
@@ -176,6 +177,7 @@ class BatchStore:
                 chapter=chapter,
                 captured_at=captured_at or self._now(),
                 status=CaptureStatus.ready,
+                notebook_note=notebook_note,
                 highlights=highlights,
             )
             batch.captures.append(capture)
