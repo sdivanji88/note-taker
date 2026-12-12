@@ -124,10 +124,12 @@ def test_highlight_page_label_and_notebook_note_round_trip(data_paths):
         "Ch 1",
         None,
         notebook_note=True,
+        notebook_import=True,
     )
     capture = store.get(batch.id).captures[0]
     assert capture.highlights[0].page_label == "xiii"
     assert capture.notebook_note is True
+    assert capture.notebook_import is True
 
 
 def test_add_kindle_is_ready_and_update_capture_persists(data_paths):

@@ -28,7 +28,13 @@ describe('ReviewEditor rendering', () => {
   })
 
   it('Kindle captures show a panel instead of a photo', async () => {
-    const s = setup([capture('k1', 'ready', { source: 'kindle', image_file: null, highlights: [hl('h1', 'x')] })])
+    const s = setup([
+      capture('k1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        highlights: [{ id: 'h1', text: 'x', note: null, page_label: 'xiii' }]
+      })
+    ])
     s.start()
     await settle()
     expect(screen.getByText('Kindle highlight')).toBeInTheDocument()
@@ -42,6 +48,7 @@ describe('ReviewEditor rendering', () => {
         source: 'kindle',
         image_file: null,
         chapter: 'Introduction',
+        notebook_import: true,
         highlights: [{ id: 'h1', text: 'A quote', note: null, page_label: 'xiii' }]
       })
     ])
