@@ -65,9 +65,11 @@ def _note_block(note: str) -> str:
     )
 
 
-def _heading(capture: Capture, tz: tzinfo) -> str:
+def _heading(capture: Capture, highlight: Highlight, tz: tzinfo) -> str:
     parts = []
-    if capture.page is not None:
+    if highlight.page_label is not None:
+        parts.append(f"p.{highlight.page_label}")
+    elif capture.page is not None:
         parts.append(f"p.{capture.page}")
     if chapter := _one_line(capture.chapter or ""):
         parts.append(chapter)
@@ -76,15 +78,18 @@ def _heading(capture: Capture, tz: tzinfo) -> str:
 
 
 def render_section(capture: Capture, highlight: Highlight, tz: tzinfo) -> str:
-    lines = [_heading(capture, tz), ""]
+    lines = [_heading(capture, highlight, tz), ""]
     if capture.source == Source.kindle:
         lines += ["*Source: Kindle*", ""]
-    # Prefix every line (blank ones become a bare ">") so the text can't escape the
-    # blockquote and be parsed as headings, lists or rules.
-    lines += [f"> {line}" if line else ">" for line in highlight.text.splitlines() or [""]]
-    lines.append("")
-    if highlight.note and highlight.note.strip():
-        lines += [_note_block(highlight.note), ""]
+    quote = [f"> {line}" if line else ">" for line in highlight.text.splitlines() or [""]]
+    if capture.notebook_note:
+        lines += ["**Note:**", ""] + quote + [""]
+    else:
+        # Prefix every line (blank ones become a bare ">") so the text can't escape the
+        # blockquote and be parsed as headings, lists or rules.
+        lines += quote + [""]
+        if highlight.note and highlight.note.strip():
+            lines += [_note_block(highlight.note), ""]
     lines.append(f"<!-- nt:highlight={highlight.id} -->")
     return "\n".join(lines) + "\n"
 
