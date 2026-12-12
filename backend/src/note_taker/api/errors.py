@@ -16,8 +16,9 @@ from note_taker.summary_ollama import SummaryModelError
 from note_taker.summary_common import SummaryDraftNotFound, SummaryInvalidRequest
 from note_taker.summary_service import SummaryDisabled, SummaryNeeds
 
-# Every failure leaves the API as {"error": {"code", "message"[, "fields"]}}: the renderer
-# has one shape to handle, and messages never carry stack traces, file paths or credentials.
+# Every failure leaves the API as {"error": {"code", "message"[, "fields"][, "details"]}}:
+# the renderer has one shape to handle, and messages never carry stack traces, file paths
+# or credentials. `details` is optional structured data (not a second error channel).
 
 log = logging.getLogger(__name__)
 
@@ -35,12 +36,20 @@ _PUSH_ERROR_STATUS = {
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed", 413: "payload_too_large"}
 
 
-def _error(status: int, code: str, message: str, fields: Sequence[str] = ()) -> JSONResponse:
+def _error(
+    status: int,
+    code: str,
+    message: str,
+    fields: Sequence[str] = (),
+    details: Mapping | None = None,
+) -> JSONResponse:
     body = {"code": code, "message": message}
     if fields:
         # Additive: lets the UI mark inputs without parsing `message`. Absent (not empty)
         # when nothing is nameable so existing clients and tests see the old shape.
         body["fields"] = list(fields)
+    if details:
+        body["details"] = dict(details)
     return JSONResponse({"error": body}, status_code=status)
 
 
@@ -68,7 +77,7 @@ def _validation_fields(errors: Sequence[Mapping]) -> list[str]:
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError):
-        return _error(exc.status, exc.code, mask_credentials(exc.message), exc.fields)
+        return _error(exc.status, exc.code, mask_credentials(exc.message), exc.fields, exc.details)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError):

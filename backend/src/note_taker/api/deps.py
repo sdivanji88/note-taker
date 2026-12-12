@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,17 +21,27 @@ from note_taker.summary_service import SummaryService
 
 
 class ApiError(Exception):
-    """Raised by routes; rendered as {"error": {"code", "message"[, "fields"]}} with `status`.
+    """Raised by routes; rendered as {"error": {"code", "message"[, "fields"][, "details"]}}.
 
     `fields` names the offending inputs (dotted paths) for 422s the UI can attach to a control.
+    `details` is extra structured data for that same error (for example a book title the
+    UI must show). It is omitted from the body when empty.
     """
 
-    def __init__(self, status: int, code: str, message: str, fields: Sequence[str] = ()):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        fields: Sequence[str] = (),
+        details: Mapping[str, str | None] | None = None,
+    ):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.fields = tuple(fields)
+        self.details = None if not details else dict(details)
 
 
 @dataclass

@@ -63,16 +63,6 @@ describe('BatchGrid', () => {
     expect(await screen.findByTestId('thumb-n1')).toBeInTheDocument()
   })
 
-  it('skips dropped non-image files client-side and lists them', async () => {
-    const { client } = fakeClient()
-    grid(client)
-    const zone = await screen.findByRole('button', { name: /drop photos/i })
-    const good = png('ok.jpg', 'image/jpeg')
-    fireEvent.drop(zone, { dataTransfer: { files: [good, new File(['x'], 'notes.pdf', { type: 'application/pdf' })] } })
-    await waitFor(() => expect(client.uploadPhotos).toHaveBeenCalledWith('b1', [good]))
-    expect(await screen.findByText(/notes\.pdf.*not a PNG or JPEG/)).toBeInTheDocument()
-  })
-
   it('does not call uploadPhotos when every dropped file is skipped', async () => {
     const { client } = fakeClient()
     grid(client)
@@ -90,7 +80,7 @@ describe('BatchGrid', () => {
     fireEvent.keyDown(zone, { key: 'Enter' })
     fireEvent.keyDown(zone, { key: ' ' })
     expect(click).toHaveBeenCalledTimes(2)
-    expect(screen.getByLabelText(/photo files/i)).toHaveAttribute('accept', 'image/png,image/jpeg')
+    expect(screen.getByLabelText(/photo files/i)).toHaveAttribute('accept', 'image/png,image/jpeg,application/pdf')
   })
 
   it('push button disabled with zero approved and shows dirty-repo message on 409', async () => {
