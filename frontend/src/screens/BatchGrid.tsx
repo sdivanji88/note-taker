@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApi } from '../api/context'
-import { ApiError, type Batch, type PushResult } from '../api/types'
+import { ApiError, type Batch, type BookKind, type PushResult } from '../api/types'
 import BookSelect from '../components/BookSelect'
 import Thumb, { REVIEWABLE } from '../components/Thumb'
 import { navigable } from '../review/navigable'
@@ -14,14 +14,16 @@ interface Props {
   onBack: () => void
 }
 
-const ACCEPT = 'image/png,image/jpeg'
-const ACCEPTED_TYPES = ACCEPT.split(',')
+const ACCEPT = 'image/png,image/jpeg,application/pdf'
+const IMAGE_TYPES = ['image/png', 'image/jpeg']
 const REJECTION_TEXT: Record<string, string> = {
   unsupported: 'not a PNG or JPEG',
   unsupported_type: 'not a PNG or JPEG',
   duplicate: 'already in this batch',
   too_large: 'larger than 25 MB',
-  too_many_files: 'more than 100 files at once'
+  too_many_files: 'more than 100 files at once',
+  too_many_notebooks: 'only one Kindle notebook at a time',
+  unsupported_notebook: 'not a Kindle notebook PDF'
 }
 const CONNECTION_TEXT = {
   reconnecting: 'Live updates interrupted — reconnecting…',
@@ -30,8 +32,34 @@ const CONNECTION_TEXT = {
 
 // Cheap client-side filter only to avoid pointless uploads; the server stays the authority.
 function looksLikeImage(f: File): boolean {
-  if (f.type) return ACCEPTED_TYPES.includes(f.type)
+  if (f.type) return IMAGE_TYPES.includes(f.type)
   return /\.(png|jpe?g)$/i.test(f.name)
+}
+
+function looksLikePdf(f: File): boolean {
+  if (f.type === 'application/pdf') return true
+  // A missing type, or a generic octet-stream, still counts when the name says PDF.
+  if (f.type && f.type !== 'application/octet-stream') return false
+  return /\.pdf$/i.test(f.name)
+}
+
+function looksLikeUpload(f: File): boolean {
+  return looksLikeImage(f) || looksLikePdf(f)
+}
+
+function skippedNotice(skipped: number, created: number): string | null {
+  if (skipped <= 0) return null
+  if (created === 0) {
+    const noun = skipped === 1 ? 'highlight was' : 'highlights were'
+    return `Nothing new was imported. ${skipped} ${noun} already in this book.`
+  }
+  return `Skipped ${skipped} ${skipped === 1 ? 'highlight' : 'highlights'} already in this book.`
+}
+
+interface KindPrompt {
+  pdf: File
+  title: string
+  author: string | null
 }
 
 function pushErrorMessage(e: unknown): string {
@@ -61,7 +89,10 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
   const [pushing, setPushing] = useState(false)
   const [pushError, setPushError] = useState<string | null>(null)
   const [pushResult, setPushResult] = useState<PushResult | null>(null)
+  const [kindPrompt, setKindPrompt] = useState<KindPrompt | null>(null)
+  const [kindChoice, setKindChoice] = useState<BookKind>('non-fiction')
   const pushingRef = useRef(false)
+  const workingRef = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(async () => {
@@ -80,7 +111,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
 
   const connection = useBatchUpdates(batchId, refresh)
 
-  const busy = working || pushing
+  const busy = working || pushing || kindPrompt !== null
   // A deleted batch (push succeeded) has nothing left to show or edit.
   const gone = pushResult?.batch_deleted === true
   const captures = batch?.captures ?? []
@@ -93,27 +124,70 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
   const firstReviewable = firstStep < 0 ? -1 : steps[firstStep].index
   const approved = captures.filter((c) => c.status === 'approved').length
 
-  async function upload(all: File[]) {
-    if (all.length === 0) return
-    const files = all.filter(looksLikeImage)
-    const skipped = all.filter((f) => !looksLikeImage(f)).map((f) => `${f.name}: ${REJECTION_TEXT.unsupported}`)
-    setNotices(skipped)
+  async function upload(all: File[], kind?: BookKind) {
+    if (all.length === 0 || workingRef.current) return
+    const files = all.filter(looksLikeUpload)
+    const skippedLocal = all.filter((f) => !looksLikeUpload(f)).map((f) => `${f.name}: ${REJECTION_TEXT.unsupported}`)
+    setNotices(skippedLocal)
     if (files.length === 0) return
+    // The first PDF is the one a kind retry re-sends. Photos from this drop are not
+    // included: the server stores them before it asks for a kind, so sending them again
+    // would only duplicate the upload.
+    const pdf = files.find(looksLikePdf) ?? null
+    workingRef.current = true
     setWorking(true)
     try {
-      const result = await api.uploadPhotos(batchId, files)
-      setNotices([
-        ...skipped,
+      const result = kind
+        ? await api.uploadPhotos(batchId, files, kind)
+        : await api.uploadPhotos(batchId, files)
+      const notes = [
+        ...skippedLocal,
         ...result.rejected.map((r) => `${r.filename}: ${REJECTION_TEXT[r.reason] ?? r.reason}`)
-      ])
+      ]
+      const skippedText = skippedNotice(result.skipped ?? 0, result.created.length)
+      if (skippedText) notes.push(skippedText)
+      setNotices(notes)
       setActionError(null)
+      setKindPrompt(null)
     } catch (e) {
-      setActionError(errorMessage(e))
+      const title = e instanceof ApiError ? e.details?.title : undefined
+      if (!kind && pdf && e instanceof ApiError && e.status === 422 && e.code === 'notebook_kind_required' && title?.trim()) {
+        setKindPrompt({ pdf, title: title.trim(), author: e.details?.author ?? null })
+        setKindChoice('non-fiction')
+        setActionError(null)
+      } else {
+        setActionError(errorMessage(e))
+      }
     } finally {
       // Refetch even on failure: some files may have been stored before the error.
       await refresh()
+      workingRef.current = false
       setWorking(false)
     }
+  }
+
+  async function confirmKind() {
+    if (!kindPrompt || workingRef.current) return
+    const pending = kindPrompt
+    const chosen = kindChoice
+    workingRef.current = true
+    setWorking(true)
+    try {
+      await api.createBook({
+        title: pending.title,
+        author: pending.author?.trim() ? pending.author.trim() : null,
+        kind: chosen
+      })
+    } catch (e) {
+      setActionError(errorMessage(e))
+      workingRef.current = false
+      setWorking(false)
+      return
+    }
+    // upload() takes the working latch itself; release it only for that handoff,
+    // still inside this turn so a second click cannot start another import.
+    workingRef.current = false
+    await upload([pending.pdf], chosen)
   }
 
   async function removeSelected() {
@@ -180,9 +254,12 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
   // grid may not be empty any more. `onlyIfEmpty` makes the server the final judge, and
   // a failed cleanup must never trap the user on this screen.
   async function leave() {
-    if (batch && batch.captures.length === 0 && !busy && !loadError) {
+    // A kind prompt is not an in-flight upload: the batch is already settled, so an
+    // empty one can still be cleaned up when the user backs out.
+    if (batch && batch.captures.length === 0 && !working && !pushing && !loadError) {
       await api.deleteBatch(batchId, { onlyIfEmpty: true }).catch(() => {})
     }
+    setKindPrompt(null)
     onBack()
   }
 
@@ -222,7 +299,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
             <div
               role="button"
               tabIndex={0}
-              aria-label="Drop photos here or press Enter to choose"
+              aria-label="Drop photos or a Kindle notebook PDF here or press Enter to choose"
               aria-disabled={busy}
               className="dropzone"
               onClick={() => !busy && fileInput.current?.click()}
@@ -239,7 +316,7 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
                 if (!busy) void upload(Array.from(e.dataTransfer.files))
               }}
             >
-              Drop photos here, or press Enter to choose
+              Drop photos or a Kindle notebook PDF here, or press Enter to choose
             </div>
             <input
               ref={fileInput}
@@ -309,6 +386,40 @@ export default function BatchGrid({ batchId, onOpenReview, onBack }: Props) {
               />
             ))}
           </ul>
+          {kindPrompt && (
+            <div className="overlay">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="kind-title"
+                className="dialog"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setKindPrompt(null)
+                  }
+                }}
+              >
+                <h2 id="kind-title">New book from Kindle notebook</h2>
+                <p>
+                  {kindPrompt.title}
+                  {kindPrompt.author ? ` by ${kindPrompt.author}` : ''} is not in your notes yet. Choose fiction or
+                  non-fiction to import it.
+                </p>
+                <label>
+                  Kind
+                  <select value={kindChoice} onChange={(e) => setKindChoice(e.target.value as BookKind)}>
+                    <option value="non-fiction">non-fiction</option>
+                    <option value="fiction">fiction</option>
+                  </select>
+                </label>
+                <div className="row">
+                  <button type="button" onClick={() => setKindPrompt(null)}>Cancel</button>
+                  <button type="button" onClick={() => void confirmKind()} disabled={working}>Import</button>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </main>

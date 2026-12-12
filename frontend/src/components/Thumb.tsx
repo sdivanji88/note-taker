@@ -24,10 +24,27 @@ interface Props {
   onOpen: () => void
 }
 
+function thumbKind(capture: Capture): 'photo' | 'notebook' | 'note' | 'kindle' {
+  if (capture.source !== 'kindle') return 'photo'
+  if (capture.notebook_note) return 'note'
+  // A page label is what a notebook section carries; a pasted highlight does not.
+  if (capture.highlights.some((h) => h.page_label)) return 'notebook'
+  return 'kindle'
+}
+
+const KIND_NAME = {
+  photo: 'Photo',
+  notebook: 'Kindle notebook',
+  note: 'Kindle note',
+  kindle: 'Kindle highlight'
+} as const
+
 export default function Thumb({ capture, imageUrl, position, selected, disabled, onToggle, onOpen }: Props) {
   const reviewable = REVIEWABLE.includes(capture.status)
+  const kind = thumbKind(capture)
   const label = [
-    (capture.source === 'kindle' ? 'Kindle highlight' : 'Photo') + (position === null ? ' (discarded)' : ''),
+    KIND_NAME[kind] + (position === null ? ' (discarded)' : ''),
+    kind === 'notebook' && capture.chapter ? capture.chapter : null,
     position === null ? null : String(position),
     capture.page != null ? `page ${capture.page}` : null,
     capture.book_slug
