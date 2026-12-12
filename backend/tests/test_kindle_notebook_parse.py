@@ -59,3 +59,17 @@ def test_parse_rejects_empty_or_non_notebook():
         parse_notebook_text("   \n\n  ")
     with pytest.raises(NotebookParseError):
         parse_notebook_text("Just some random text without Kindle structure.")
+
+
+def test_parse_rejects_prose_that_only_builds_empty_sections():
+    prose = """\
+Random Essay
+
+by Nobody
+
+This paragraph is not a Kindle highlight.
+It continues on the next line.
+And one more, still without a page marker or a note.
+"""
+    with pytest.raises(NotebookParseError, match="no highlights or notes"):
+        parse_notebook_text(prose)

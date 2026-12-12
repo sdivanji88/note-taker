@@ -268,6 +268,30 @@ def test_import_always_sets_batch_default_to_the_imported_book(tmp_path):
     assert books.get(SLUG).kind is Kind.non_fiction
 
 
+PROSE = """\
+Random Essay
+
+by Nobody
+
+This paragraph is not a Kindle highlight.
+It continues on the next line.
+And one more, still without a page marker or a note.
+"""
+
+
+def test_prose_without_highlights_or_notes_leaves_batch_and_catalog_unchanged(tmp_path):
+    store, books = _services(tmp_path)
+    batch = store.create("already-set")
+
+    with pytest.raises(NotebookParseError, match="no highlights or notes"):
+        _import(store, books, PROSE, kind=Kind.fiction, batch_id=batch.id)
+
+    assert books.list() == []
+    saved = store.get(batch.id)
+    assert saved.captures == []
+    assert saved.default_book_slug == "already-set"
+
+
 def test_unreadable_pdf_does_not_create_a_book(tmp_path):
     store, books = _services(tmp_path)
     batch = store.create(None)
