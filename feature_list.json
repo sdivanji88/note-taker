@@ -162,6 +162,13 @@
       "plan_task": null,
       "status": "pass",
       "evidence": "Branch feat/ai-summary (ad3622a..df076de). Settings.summaries (enabled off by default + Ollama text model); SummaryService + summary_publish + summary_common; note pool repo∪approved batch; grounded prompt; local drafts under summaries/; ## Summary + <!-- nt:summary -->; push-sources-first / replace confirm under shared push_lock + check_repo. UI: Settings fields + Summarize wizard. Tests: test_summary_*.py, test_markdown_summary.py, Summarize.test.tsx — no live Ollama in default suite. Hard gates: test.sh 601 pytest + 263 vitest; integration.sh 241; architecture-review.sh PASS."
+    },
+    {
+      "id": "kindle-notebook-import",
+      "name": "Kindle notebook PDF import into a batch",
+      "plan_task": null,
+      "status": "pass",
+      "evidence": "Branch feat/kindle-notebook-import (9525948..40f6230). Drop one notebook PDF on the batch grid; pypdf text extract; parse sections/notes; book from the PDF header; kind only when the book is new (422 notebook_kind_required); dedupe normalized quotes against books/<slug>.md; captures start ready (notebook_import, notebook_note, page_label). Push still one ## per quote; note cards render **Note:** then the quote. Paste Kindle unchanged. My Clippings.txt not in this feature. Commits 2a08b91, e4b64f1, fb6e229, ff5c403, 7562bec, d2f84e2, 6952a00, 36437cc, 40f6230. Tests: test_kindle_notebook_parse.py, test_kindle_notebook_pdf.py, test_kindle_notebook_import.py, test_api_kindle_notebook.py, test_markdown_writer.py (page_label / notebook_note), BatchGrid.notebook.test.tsx, ReviewEditor notebook panel. Hard gates 2026-12-12: test.sh pytest 634 passed (3 deselected) + vitest 274; integration.sh 249; architecture-review.sh PASS."
     }
   ]
 }
