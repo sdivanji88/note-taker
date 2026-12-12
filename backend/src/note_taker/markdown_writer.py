@@ -13,6 +13,9 @@ from note_taker.models import Book, Capture, Highlight, Source
 HIGHLIGHT_MARKER_RE = re.compile(r"^<!-- nt:highlight=(\S+) -->$", re.MULTILINE)
 _PAGE_RE = re.compile(r"^##\s+p\.(\d+)\b", re.MULTILINE)
 _NOTE_RE = re.compile(r"^\*\*Note:\*\*\s*(.*)$")
+# A notebook note card is "**Note:**" on its own line, then the body as a blockquote.
+# A margin note puts the text on the **Note:** line itself.
+_BARE_NOTE_LABEL = re.compile(r"^\*\*Note:\*\*\s*$", re.MULTILINE)
 _TITLE_MAX = 80
 
 SUMMARY_MARKER = "<!-- nt:summary -->"
@@ -126,6 +129,7 @@ class HighlightSection:
     highlight: str
     note: str | None
     page: int | None
+    notebook_note: bool = False
 
 
 def parse_highlight_sections(text: str) -> list[HighlightSection]:
@@ -138,7 +142,7 @@ def parse_highlight_sections(text: str) -> list[HighlightSection]:
     prev_end = 0
     for match in HIGHLIGHT_MARKER_RE.finditer(normalized):
         section = normalized[prev_end : match.start()]
-        highlight, note = _section_highlight_and_note(section)
+        highlight, note, notebook_note = _section_highlight_and_note(section)
         page_match = _PAGE_RE.search(section)
         sections.append(
             HighlightSection(
@@ -146,13 +150,14 @@ def parse_highlight_sections(text: str) -> list[HighlightSection]:
                 highlight=highlight,
                 note=note,
                 page=int(page_match.group(1)) if page_match else None,
+                notebook_note=notebook_note,
             )
         )
         prev_end = match.end()
     return sections
 
 
-def _section_highlight_and_note(section: str) -> tuple[str, str | None]:
+def _section_highlight_and_note(section: str) -> tuple[str, str | None, bool]:
     quote_lines: list[str] = []
     note_lines: list[str] = []
     in_note = False
@@ -173,7 +178,7 @@ def _section_highlight_and_note(section: str) -> tuple[str, str | None]:
             note_lines.append(line[2:] if line.startswith("  ") else line)
     highlight = "\n".join(quote_lines).strip()
     note = "\n".join(note_lines).strip()
-    return highlight, note or None
+    return highlight, note or None, bool(_BARE_NOTE_LABEL.search(section))
 
 
 def combine_highlight_and_note(highlight: str, note: str | None) -> str:

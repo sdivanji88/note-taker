@@ -39,6 +39,8 @@ export interface Capture {
   extractor_used: string | null
   // True for a standalone Kindle notebook note card. Absent on photos and pasted highlights.
   notebook_note?: boolean
+  // True for a capture created from a notebook PDF (section or note). Page labels are headings, not this flag.
+  notebook_import?: boolean
   highlights: Highlight[]
 }
 

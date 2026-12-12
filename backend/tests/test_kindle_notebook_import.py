@@ -104,6 +104,7 @@ def test_import_creates_section_and_note_and_bootstraps_book(tmp_path):
     assert section.chapter == "Focus"
     assert section.page is None
     assert section.notebook_note is False
+    assert section.notebook_import is True
     assert section.captured_at == dt(2022, 11, 15)
     assert [(h.text, h.page_label) for h in section.highlights] == [
         ("The ability\nto focus is a skill.", "12"),
@@ -111,6 +112,7 @@ def test_import_creates_section_and_note_and_bootstraps_book(tmp_path):
     ]
 
     assert note.notebook_note is True
+    assert note.notebook_import is True
     assert note.chapter is None
     assert note.page is None
     assert note.book_slug == SLUG
@@ -194,6 +196,7 @@ def test_import_skips_note_card_body_already_in_the_book(tmp_path):
     saved = store.get(batch.id)
     assert len(saved.captures) == 1
     assert saved.captures[0].notebook_note is False
+    assert saved.captures[0].notebook_import is True
     assert [h.text for h in saved.captures[0].highlights] == [
         "The ability\nto focus is a skill.",
         "Work deeply every day.",
@@ -217,6 +220,7 @@ def test_import_skips_margin_note_but_keeps_a_quote_of_the_same_words(tmp_path):
     saved = store.get(batch.id)
     assert len(saved.captures) == 1
     assert saved.captures[0].notebook_note is False
+    assert saved.captures[0].notebook_import is True
     assert len(saved.captures[0].highlights) == 2
 
 

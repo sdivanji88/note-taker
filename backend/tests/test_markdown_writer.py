@@ -6,6 +6,7 @@ from conftest import dt
 from note_taker.markdown_writer import (
     append_highlights,
     existing_marker_ids,
+    parse_highlight_sections,
     read_frontmatter,
     render_new_file,
     render_section,
@@ -54,6 +55,20 @@ def test_notebook_note_renders_note_label_then_quoted_body():
     assert "**Note:**\n\n> Curve fitting" in out
     assert "*Source: Kindle*" in out
     assert not out.lstrip().startswith(">")
+
+
+def test_parse_marks_notebook_note_cards_and_leaves_margin_notes():
+    note_card = render_section(
+        cap(source=Source.kindle, notebook_note=True), hl(text="Curve fitting", id="N1"), UTC
+    )
+    margin = render_section(
+        cap(source=Source.kindle), hl(text="quoted", note="margin", id="H1"), UTC
+    )
+    sections = parse_highlight_sections(note_card + margin)
+    assert [(s.id, s.notebook_note, s.highlight, s.note) for s in sections] == [
+        ("N1", True, "Curve fitting", None),
+        ("H1", False, "quoted", "margin"),
+    ]
 
 
 def test_heading_variants():

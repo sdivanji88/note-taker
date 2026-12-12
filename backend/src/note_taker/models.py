@@ -64,6 +64,8 @@ class Capture(BaseModel):
     error: str | None = None
     extractor_used: str | None = None
     notebook_note: bool = False
+    # Set for every capture created from a notebook PDF. The UI uses this, not page_label.
+    notebook_import: bool = False
     highlights: list[Highlight] = Field(default_factory=list)
 
     @field_validator("rotation")
