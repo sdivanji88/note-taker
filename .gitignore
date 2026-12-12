@@ -234,6 +234,7 @@ __marimo__/
 backend/tests/fixtures/*
 !backend/tests/fixtures/README.md
 !backend/tests/fixtures/sample-p163.jpg
+!backend/tests/fixtures/kindle_notebook_sample.txt
 
 # Frontend (Node)
 frontend/node_modules/
