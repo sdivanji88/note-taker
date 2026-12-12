@@ -32,8 +32,8 @@ def remote_text(remote: Path, rel: str) -> str | None:
 def error_code(resp) -> str:
     body = resp.json()
     assert set(body) == {"error"}, body
-    # `fields` is additive and only present on 422s that can name offending inputs.
-    assert {"code", "message"} <= set(body["error"]) <= {"code", "message", "fields"}, body
+    # `fields` and `details` are additive. Absent when the error has nothing extra to say.
+    assert {"code", "message"} <= set(body["error"]) <= {"code", "message", "fields", "details"}, body
     return body["error"]["code"]
 
 
