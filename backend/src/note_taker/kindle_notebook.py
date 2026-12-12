@@ -209,7 +209,8 @@ def parse_notebook_text(text: str) -> NotebookDocument:
     if pending_note is not None:
         raise NotebookParseError("unfinished note at end of notebook")
 
-    if not sections and not notes:
+    # A heading with no quotes still creates a section shell. That is not a notebook.
+    if not any(section.highlights for section in sections) and not notes:
         raise NotebookParseError("no highlights or notes found")
 
     return NotebookDocument(
