@@ -9,7 +9,6 @@ normalized quote text, not by id.
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,20 +16,11 @@ from note_taker.batch_store import BatchStore
 from note_taker.books import BookCatalog, BookNotFound
 from note_taker.kindle_notebook import parse_notebook_text
 from note_taker.kindle_notebook_pdf import extract_notebook_text
-from note_taker.markdown_writer import (
-    HIGHLIGHT_MARKER_RE,
-    normalize_newlines,
-    parse_highlight_sections,
-)
+from note_taker.markdown_writer import normalize_newlines, parse_highlight_sections
 from note_taker.models import Batch, Capture, Highlight, Kind
 from note_taker.slug import slugify
 
 log = logging.getLogger(__name__)
-
-# Note cards put the body in the blockquote and leave **Note:** empty.
-# Margin notes put the body on the **Note:** line itself.
-_BARE_NOTE_LABEL = re.compile(r"^\*\*Note:\*\*\s*$", re.MULTILINE)
-
 
 @dataclass(frozen=True)
 class NotebookImportResult:
@@ -82,6 +72,7 @@ def import_notebook_pdf(
                 None,
                 section.title,
                 kept[0].captured_at,
+                notebook_import=True,
             )
         )
 
@@ -98,6 +89,7 @@ def import_notebook_pdf(
                 None,
                 note.captured_at,
                 notebook_note=True,
+                notebook_import=True,
             )
         )
 
@@ -146,19 +138,13 @@ def _existing_bodies(path: Path) -> tuple[set[str], set[str]]:
     raw = normalize_newlines(path.read_text(encoding="utf-8"))
     highlights: set[str] = set()
     notes: set[str] = set()
-    chunks: list[str] = []
-    prev = 0
-    for match in HIGHLIGHT_MARKER_RE.finditer(raw):
-        chunks.append(raw[prev : match.start()])
-        prev = match.end()
-    sections = parse_highlight_sections(raw)
-    for chunk, section in zip(chunks, sections, strict=True):
-        _add(highlights, section.highlight)
-        _add(notes, section.note or "")
-        # The section parser reports a note card's quoted body as the highlight.
-        # Without this, re-dropping the PDF would create that note again.
-        if _BARE_NOTE_LABEL.search(chunk):
+    # Note-card vs margin-note is a property of the section the writer parsed.
+    for section in parse_highlight_sections(raw):
+        if section.notebook_note:
             _add(notes, section.highlight)
+        else:
+            _add(highlights, section.highlight)
+            _add(notes, section.note or "")
     return highlights, notes
 
 

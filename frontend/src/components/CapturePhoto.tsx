@@ -1,4 +1,5 @@
 import type { Capture } from '../api/types'
+import { kindleCardKind } from './kindleCard'
 
 interface Props {
   capture: Capture
@@ -14,8 +15,9 @@ interface Props {
 
 function kindlePanel(capture: Capture): { title: string; blurb: string } {
   const imported = 'Imported from a Kindle notebook; there is no photo.'
-  if (capture.notebook_note) return { title: 'Kindle notebook · Note', blurb: imported }
-  if (capture.source === 'kindle' && capture.highlights.some((h) => h.page_label)) {
+  const kind = kindleCardKind(capture)
+  if (kind === 'note') return { title: 'Kindle notebook · Note', blurb: imported }
+  if (kind === 'notebook') {
     const chapter = capture.chapter?.trim()
     return { title: chapter ? `Kindle notebook · ${chapter}` : 'Kindle notebook', blurb: imported }
   }

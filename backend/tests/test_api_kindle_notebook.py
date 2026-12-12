@@ -76,11 +76,13 @@ def test_upload_notebook_pdf_creates_ready_section_captures(client):
     assert section["book_slug"] == "tidal-charts"
     assert section["chapter"] == "Focus"
     assert section["notebook_note"] is False
+    assert section["notebook_import"] is True
     assert [(h["text"], h["page_label"]) for h in section["highlights"]] == [
         ("The buoy\nmarks a reef.", "12"),
         ("Check the tide every day.", "xiii"),
     ]
     assert note["notebook_note"] is True
+    assert note["notebook_import"] is True
     assert note["status"] == "ready"
     assert note["highlights"][0]["text"] == "Try this on Monday mornings."
 
@@ -168,6 +170,7 @@ def test_upload_skips_quotes_already_in_the_book(client):
         ("Check the tide every day.", "xiii")
     ]
     assert note["notebook_note"] is True
+    assert note["notebook_import"] is True
 
 
 def test_mixed_photo_and_pdf_enqueues_only_the_photo(client, make_image):
