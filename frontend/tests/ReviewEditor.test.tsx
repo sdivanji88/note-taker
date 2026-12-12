@@ -36,6 +36,34 @@ describe('ReviewEditor rendering', () => {
     expect(screen.queryByRole('button', { name: /rotate/i })).toBeNull()
   })
 
+  it('names a notebook section and a note on the Kindle panel', async () => {
+    const section = setup([
+      capture('s1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        chapter: 'Introduction',
+        highlights: [{ id: 'h1', text: 'A quote', note: null, page_label: 'xiii' }]
+      })
+    ])
+    const sectionView = section.start()
+    await settle()
+    expect(screen.getByText('Kindle notebook · Introduction')).toBeInTheDocument()
+    expect(screen.queryByText('Kindle highlight')).toBeNull()
+    sectionView.unmount()
+
+    const note = setup([
+      capture('n1', 'ready', {
+        source: 'kindle',
+        image_file: null,
+        notebook_note: true,
+        highlights: [{ id: 'h2', text: 'Curve fitting', note: null, page_label: '14' }]
+      })
+    ])
+    note.start()
+    await settle()
+    expect(screen.getByText('Kindle notebook · Note')).toBeInTheDocument()
+  })
+
   it('renders hostile text literally', async () => {
     const evil = '<img src=x onerror=alert(1)>'
     const s = setup([ready('c1', { chapter: evil, highlights: [hl('h1', evil, evil)] })])
