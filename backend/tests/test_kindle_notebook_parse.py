@@ -11,6 +11,39 @@ from note_taker.kindle_notebook import (
 FIXTURE = Path(__file__).parent / "fixtures" / "kindle_notebook_sample.txt"
 UTC = timezone.utc
 
+# Shape pypdf actually yields from a Kindle notebook PDF: a bare page number
+# first, a wrapped title, then by-line / Annotations / bullet counts, and digit
+# footers mid-quote and between sections.
+REALISTIC_PDF_TEXT = """\
+1
+The Sailors' Guide to the Inlet: How to Read the Water on a Coast
+Full of Islands
+by Alex Reed, Lee Brook, Kim Bay, Jo Vale
+Free Kindle instant preview: https://read.amazon.com/kp/kshare?asin=B00EXAMPLE
+Annotations (81)
+  •  80 Highlights | Yellow (80)
+  •  1 Note
+Introduction
+Page xiii | Highlight (Yellow)
+How can a sailor find the channel when the fog rolls in?
+Nov 25, 2022
+Page xiv | Highlight (Yellow)
+At each bend the crew checked the chart and watched the
+2
+shoreline for signs of a safe landing.
+Nov 25, 2022
+SECTION 1: Finding the Channel
+Page 1 | Highlight (Yellow)
+a sheltered anchorage.
+Dec 4, 2022
+6
+Page 6 | Highlight (Yellow)
+The new chart marked two shallow reefs.
+Dec 4, 2022
+Note: Curve fitting
+May 23, 2024
+"""
+
 
 def test_parse_fixture_title_author_and_sections():
     doc = parse_notebook_text(FIXTURE.read_text())
@@ -73,3 +106,26 @@ And one more, still without a page marker or a note.
 """
     with pytest.raises(NotebookParseError, match="no highlights or notes"):
         parse_notebook_text(prose)
+
+
+def test_parse_pypdf_shaped_header_does_not_use_page_number_as_title():
+    doc = parse_notebook_text(REALISTIC_PDF_TEXT)
+    assert doc.title.startswith("The Sailors' Guide to the Inlet")
+    assert "Full of Islands" in doc.title
+    assert doc.title != "1"
+    assert doc.author and doc.author.startswith("Alex Reed")
+    assert [s.title for s in doc.sections] == [
+        "Introduction",
+        "SECTION 1: Finding the Channel",
+    ]
+    assert "6" not in [s.title for s in doc.sections]
+
+
+def test_parse_skips_digit_footers_inside_quotes():
+    doc = parse_notebook_text(REALISTIC_PDF_TEXT)
+    intro = doc.sections[0].highlights
+    assert len(intro) == 2
+    joined = intro[1].text
+    assert "shoreline for signs" in joined
+    assert "\n2\n" not in joined
+    assert not joined.strip().endswith("2")
