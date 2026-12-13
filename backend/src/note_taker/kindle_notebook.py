@@ -10,8 +10,15 @@ _DATE = re.compile(
 )
 _NOTE = re.compile(r"^Note:\s*(.*)$", re.IGNORECASE)
 _AUTHOR = re.compile(r"^by (.+)$", re.IGNORECASE)
+# pypdf inserts bare PDF page numbers between content lines; Kindle also prints
+# Annotations / Free Kindle / bullet counts that are not section titles.
+_PAGE_NUM = re.compile(r"^\d+$")
 _SKIP = re.compile(
-    r"^(https?://|\d+ highlights\|)|Your Highlights and Notes$",
+    r"^(https?://|Free Kindle|Annotations\b|"
+    r"(?:[•\-\*]\s*)?\d+\s+Highlights?\b|"
+    r"(?:[•\-\*]\s*)?\d+\s+Notes?\b|"
+    r"\d+\s+highlights?\||"
+    r"Your Highlights and Notes$)",
     re.IGNORECASE,
 )
 _MONTH = {
@@ -76,11 +83,67 @@ def _is_metadata(line: str) -> bool:
     s = line.strip()
     if not s:
         return True
-    if _SKIP.search(s):
+    if _PAGE_NUM.match(s):
+        return True
+    if _SKIP.match(s):
         return True
     if _AUTHOR.match(s):
         return True
     return False
+
+
+def _read_header(lines: list[str], start: int) -> tuple[str, str | None, int]:
+    """Title (+ wrapped continuation) and optional author; skip PDF page crumbs."""
+    idx = start
+    while idx < len(lines) and _is_metadata(lines[idx]):
+        idx += 1
+    if idx >= len(lines):
+        raise NotebookParseError("missing title")
+
+    title_parts: list[str] = []
+    author: str | None = None
+    while idx < len(lines):
+        stripped = lines[idx].strip()
+        if not stripped:
+            idx += 1
+            continue
+        if m := _AUTHOR.match(stripped):
+            author = m.group(1).strip()
+            idx += 1
+            break
+        if _PAGE_HIGHLIGHT.match(stripped) or _NOTE.match(stripped):
+            break
+        if _is_metadata(stripped):
+            # Header chrome after the title (Annotations, Free Kindle, …).
+            if title_parts:
+                break
+            idx += 1
+            continue
+        title_parts.append(stripped)
+        idx += 1
+
+    if not title_parts:
+        raise NotebookParseError("missing title")
+
+    # A late `by …` after Free Kindle / Annotations still belongs to the book.
+    if author is None:
+        look = idx
+        while look < len(lines):
+            stripped = lines[look].strip()
+            if not stripped:
+                look += 1
+                continue
+            if m := _AUTHOR.match(stripped):
+                author = m.group(1).strip()
+                idx = look + 1
+                break
+            if _PAGE_HIGHLIGHT.match(stripped) or _NOTE.match(stripped):
+                break
+            if not _is_metadata(stripped):
+                break
+            look += 1
+
+    return " ".join(title_parts), author, idx
 
 
 def parse_notebook_text(text: str) -> NotebookDocument:
@@ -88,26 +151,7 @@ def parse_notebook_text(text: str) -> NotebookDocument:
         raise NotebookParseError("empty notebook text")
 
     raw_lines = text.splitlines()
-    idx = 0
-    while idx < len(raw_lines) and not raw_lines[idx].strip():
-        idx += 1
-    if idx >= len(raw_lines):
-        raise NotebookParseError("empty notebook text")
-
-    title = raw_lines[idx].strip()
-    idx += 1
-
-    author: str | None = None
-    while idx < len(raw_lines):
-        line = raw_lines[idx].strip()
-        if not line:
-            idx += 1
-            continue
-        m = _AUTHOR.match(line)
-        if m:
-            author = m.group(1).strip()
-            idx += 1
-        break
+    title, author, idx = _read_header(raw_lines, 0)
 
     sections: list[NotebookSection] = []
     notes: list[NotebookNote] = []
@@ -185,6 +229,10 @@ def parse_notebook_text(text: str) -> NotebookDocument:
                 flush_highlight(_parse_date(stripped))
                 idx += 1
                 continue
+            # PDF page footers land mid-quote; they are not part of the highlight.
+            if _PAGE_NUM.match(stripped):
+                idx += 1
+                continue
             quote_lines.append(stripped)
             idx += 1
             continue
@@ -209,8 +257,10 @@ def parse_notebook_text(text: str) -> NotebookDocument:
     if pending_note is not None:
         raise NotebookParseError("unfinished note at end of notebook")
 
+    sections = [s for s in sections if s.highlights]
+
     # A heading with no quotes still creates a section shell. That is not a notebook.
-    if not any(section.highlights for section in sections) and not notes:
+    if not sections and not notes:
         raise NotebookParseError("no highlights or notes found")
 
     return NotebookDocument(
