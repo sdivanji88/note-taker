@@ -169,6 +169,13 @@
       "plan_task": null,
       "status": "pass",
       "evidence": "Branch feat/kindle-notebook-import (9525948..40f6230). Drop one notebook PDF on the batch grid; pypdf text extract; parse sections/notes; book from the PDF header; kind only when the book is new (422 notebook_kind_required); dedupe normalized quotes against books/<slug>.md; captures start ready (notebook_import, notebook_note, page_label). Push still one ## per quote; note cards render **Note:** then the quote. Paste Kindle unchanged. My Clippings.txt not in this feature. Commits 2a08b91, e4b64f1, fb6e229, ff5c403, 7562bec, d2f84e2, 6952a00, 36437cc, 40f6230. Tests: test_kindle_notebook_parse.py, test_kindle_notebook_pdf.py, test_kindle_notebook_import.py, test_api_kindle_notebook.py, test_markdown_writer.py (page_label / notebook_note), BatchGrid.notebook.test.tsx, ReviewEditor notebook panel. Hard gates 2026-12-12: test.sh pytest 634 passed (3 deselected) + vitest 274; integration.sh 249; architecture-review.sh PASS."
+    },
+    {
+      "id": "public-source-hygiene",
+      "name": "Local source hygiene and first-run documentation",
+      "plan_task": null,
+      "status": "pass",
+      "evidence": "2026-12-29. Local-only photo preserved byte for byte, missing fixture skips, metadata aligned with LICENSE, three synthetic Electron tests passed. Remaining history and dependency follow-up is recorded in docs/public-repo-checklist.md."
     }
   ]
 }

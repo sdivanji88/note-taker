@@ -72,3 +72,9 @@
 The core flow (drop → extract → review → approve → push → clean up, plus the Kindle path and expiry with warning) is implemented carefully and covered by real-git and real-window tests. The reviews were effective: they found and fixed several data-loss and safety bugs that the original tests had not caught (an unvalidated delete path, CRLF rewrites, unsafe rollback, stale expiry warnings, silent edit loss, orphaned backend, pushing the wrong branch, a startup hang with a configured remote, and a lint script that reported clean while ruff failed).
 
 The polish items above are closed: a corrupt `batch.json` no longer breaks `list()`, note-line marker forgery and heading newlines are fixed, the recover-fetch startup hang is fixed on main, IME and page-field polish and Settings focus are in, the photo path has been run, and Tesseract has been run with the real binary (5.5.1). Ollama residuals (page null on 3 of 9 fixtures, one repeated note) and the Found-while-polishing list in `docs/deferred-findings.md` remain.
+
+## 2026-12-29 — Public source hygiene, 4/5
+
+Local changes passed the isolated install, build, 637 Python, 274 frontend, 250 integration
+and three Electron checks. Static architecture passed. External AI checks skipped.
+The release decision remains open for the reasons in docs/public-repo-checklist.md.

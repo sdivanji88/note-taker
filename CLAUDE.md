@@ -54,7 +54,7 @@ cd frontend && npm run dev   # spawns the backend; or backend alone: cd backend 
 - Expired batches are deleted only ≥24h after `warned_at` was set.
 - `<img>`/`EventSource` can't send headers → token via `?token=` allowed only on `/captures/{id}/image` and `/batches/{id}/events`.
 - Default tests exclude `-m live` (real Ollama/Tesseract). Phone photos may carry EXIF rotation, or be sideways in the pixels with no tag — always go through `load_upright(path, capture.rotation)`.
-- Fixture photos carry GPS: keep all page photos local; never commit unstripped phone photos.
+- Fixture photos carry GPS: keep all real book photos local. See `backend/tests/fixtures/README.md`.
 - `.superpowers/` is brainstorm scratch (gitignored).
 
 ## Architecture rules (summary)

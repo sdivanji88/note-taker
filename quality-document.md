@@ -54,3 +54,10 @@ Not benchmarked. Operation timeouts are enforced instead: git 20 s local / 60 s 
 | 1 | 2026-11-08T16:09:58Z | n/a | 0 of 16 | Initial: design, plan, harness |
 | 2 | 2026-11-09 | B | 14 of 16 (+2 partial) | v1 built; final review found 1 Critical + 7 Important, fixed in one wave; 1 Important residual (recover() fetch timeout) |
 | 6 | 2026-11-22 | B | 22 of 22 | Deferred-findings polish on `polish/deferred-findings`. This orchestration pass re-ran the gates after the bookkeeping edits: test.sh 548 backend (2 deselected live) and 252 vitest, integration 231, ui-test Playwright 3, lint clean. `architecture-review.sh` exit 1 is expired OAuth (`AUDIT_ERROR`), not a finding and not a pass. `code-review.sh` wrote only a placeholder. |
+
+## 2026-12-29 — Public source review
+
+Documentation B+ for verified setup, data flows and reporting guidance. Publication
+readiness C pending historical copy cleanup and
+dependency follow-up. Build A with isolated locked installs and three Electron passes.
+Ruff remains at 13 findings. See docs/public-repo-checklist.md for scope and limitations.
