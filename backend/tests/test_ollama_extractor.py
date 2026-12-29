@@ -209,7 +209,10 @@ def _live_extractor() -> OllamaVisionExtractor:
 
 @pytest.mark.live
 def test_live_extract_sample_p163():
-    result = _live_extractor().extract(FIXTURES / "sample-p163.jpg")
+    sample = FIXTURES / "local" / "sample-p163.jpg"
+    if not sample.is_file():
+        pytest.skip("optional local page 163 fixture missing")
+    result = _live_extractor().extract(sample)
     assert any("mathematical possibility" in h.text.lower() for h in result.highlights)
     assert result.page == 163
 

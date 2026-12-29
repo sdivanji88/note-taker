@@ -1,11 +1,10 @@
 [project]
 name = "note-taker"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local backend for reviewing and publishing book highlights"
 readme = "README.md"
-authors = [
-    { name = "sdivanji88", email = "57779809+sdivanji88@users.noreply.github.com" }
-]
+license = "Apache-2.0"
+authors = [{ name = "sdivanji88", email = "57779809+sdivanji88@users.noreply.github.com" }]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.162.2",

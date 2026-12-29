@@ -2,6 +2,27 @@
 
 > Read this at the start of every session. Update it before ending every session.
 
+**Last updated** 2026-12-29 on `chore/public-repo-readiness` at `9232bd8`
+
+A verified rewrite is stored in local Git metadata under `privacy-rewrite-20261229/`.
+It preserves all 125 commits and removes the page photograph and identified personal
+metadata. Git defaults now use GitHub noreply. All seven GitHub branches now use
+the verified history and the AI notes ref was deleted. A fresh fetch still found
+old history in GitHub-managed refs. Request GitHub Support review and avoid merging old clones.
+The dependency review automation starts 2026-12-30 at 08:00 Asia/Kolkata.
+
+See [the public source review](docs/public-repo-checklist.md) for scope and remaining
+owner actions. README, SECURITY, ignores, CLAUDE guidance, package metadata, fixture
+guidance and the Ollama test changed. The original photo is preserved under ignored
+`backend/tests/fixtures/local/`. Keep that folder out of exports. The pending AI spec,
+AGENTS.md and .codex roles predate this review. GitHub confirmed private reporting and PR protection for main.
+
+Clean copy passed 637 Python, 274 frontend, 250 integration and 3 Electron tests.
+Static architecture passed. External AI reviews skipped. Ruff has 13 baseline issues.
+No performance changes or benchmarks. Recheck Pillow when a fix becomes available.
+
+## Previous handoff
+
 **Last updated:** 2026-12-12 (Kindle notebook PDF import, Task 8 on `feat/kindle-notebook-import`)
 
 ---
