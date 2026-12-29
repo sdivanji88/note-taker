@@ -151,6 +151,10 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
 .envrc
 .venv
 env/
@@ -221,6 +225,18 @@ __marimo__/
 
 # Superpowers brainstorm scratch
 .superpowers/
+.image_cache/
+.claude/settings.local.json
+.codex/config.toml
+.codex/auth.json
+.codex/sessions/
+
+# Private app state if the checkout is used as NOTE_TAKER_DATA_DIR
+/settings.json*
+/pending_books.json*
+/batches/
+/summaries/
+/repo/
 
 # Harness gate reports
 .lint-report.txt
@@ -230,7 +246,7 @@ __marimo__/
 # macOS
 .DS_Store
 
-# Test photos: originals carry GPS; only the stripped sample and README are tracked
+# Keep private test photos and notebook exports out of Git.
 backend/tests/fixtures/*
 !backend/tests/fixtures/README.md
 !backend/tests/fixtures/kindle_notebook_sample.txt

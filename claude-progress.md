@@ -248,3 +248,31 @@
 - `scripts/architecture-review.sh` exit 0: PASS via `agent` after `40f6230` (exit 1 before that commit).
 
 **Next session**: PR for `feat/kindle-notebook-import`. Next feature is My Clippings.txt.
+
+## 2026-12-29 — Public source review (about 6 minutes)
+
+Audited main and advertised refs before the rewrite. Preserved the real photo locally,
+removed the manifest email, aligned licenses and documented setup, outbound traffic
+and reporting. Tests passed in isolation (637 Python, 274 frontend, 250 integration,
+three Electron). No runtime changes. History, rights, hosting and an unpatched
+Pillow advisory remain open. See docs/public-repo-checklist.md.
+
+## 2026-12-29 — Prepare private history cleanup (about 5 minutes)
+
+Built and verified a separate sanitized history covering 125 commits, with the book
+photo omitted and author metadata set to the verified GitHub noreply identity.
+Set repository-local Git defaults. No public refs changed during preparation.
+
+## 2026-12-29 — Publish verified rewrite and schedule dependency checks (about 3 minutes)
+
+With owner approval, atomically replaced seven GitHub branches using explicit leases
+and removed the AI notes ref. Verified main 9232bd8 via a fresh fetch. Updated five
+worktrees without staging pending edits. GitHub-managed PR refs still retain
+the old history. Local reflogs were preserved. Daily 08:00 IST dependency review
+is active with patches held for human review. No runtime changes.
+
+## 2026-12-29 — Verify GitHub settings and prepare checklist PR (about 2 minutes)
+
+Verified private vulnerability reporting and effective rules for main. Pull requests
+are required with zero approvals. Force pushes and branch deletion are blocked.
+Updated SECURITY.md and the audit report. Kept unrelated local edits out of the PR.
